@@ -7,4 +7,14 @@ dist/
 build/
 coverage/
 .vscode/
-.idea/
+.idea/# Git ignore patterns
+src/backend/venv/
+src/backend/__pycache__/
+src/backend/**/__pycache__/
+src/backend/.coverage
+src/backend/test_*.db
+src/backend/data/
+logs/
+temp/
+monitoring/prometheus.yml
+docker-compose.override.yml.bak
