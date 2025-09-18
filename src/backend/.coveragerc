@@ -1,0 +1,53 @@
+# Coverage.py configuration file
+
+[run]
+source = app
+omit =
+    */tests/*
+    */venv/*
+    */virtualenv/*
+    */__pycache__/*
+    */migrations/*
+    */alembic/*
+    app/main.py
+    conftest.py
+    test_*.py
+    *_test.py
+
+branch = True
+parallel = True
+
+[report]
+# Regexes for lines to exclude from consideration
+exclude_lines =
+    # Have to re-enable the standard pragma
+    pragma: no cover
+
+    # Don't complain about missing debug-only code:
+    def __repr__
+    if self\.debug
+
+    # Don't complain if tests don't hit defensive assertion code:
+    raise AssertionError
+    raise NotImplementedError
+
+    # Don't complain if non-runnable code isn't run:
+    if 0:
+    if __name__ == .__main__.:
+
+    # Don't complain about abstract methods
+    @(abc\.)?abstractmethod
+
+ignore_errors = True
+
+[html]
+directory = htmlcov
+title = Job Matching System - Coverage Report
+
+[xml]
+output = coverage.xml
+
+[json]
+output = coverage.json
+pretty_print = True
+show_contexts = True

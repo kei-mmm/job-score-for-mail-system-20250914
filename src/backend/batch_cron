@@ -1,0 +1,19 @@
+# バッチ処理スケジュール設定
+# Job Matching System Batch Processing Schedule
+
+# 日次フルバッチ（毎日4:00）
+0 4 * * * batchuser cd /app && /app/scripts/run_batch.sh daily_full >> /app/logs/batch_cron.log 2>&1
+
+# 増分データ更新（毎時00分）
+0 * * * * batchuser cd /app && /app/scripts/run_batch.sh incremental_update >> /app/logs/batch_cron.log 2>&1
+
+# システム監視・メンテナンス（毎日2:00）
+0 2 * * * batchuser cd /app && /app/scripts/run_batch.sh maintenance >> /app/logs/batch_cron.log 2>&1
+
+# ログローテーション（毎週日曜1:00）
+0 1 * * 0 batchuser cd /app && /app/scripts/run_batch.sh log_rotation >> /app/logs/batch_cron.log 2>&1
+
+# データクリーンアップ（毎月1日3:00）
+0 3 1 * * batchuser cd /app && /app/scripts/run_batch.sh data_cleanup >> /app/logs/batch_cron.log 2>&1
+
+# 空行が必要（cron要件）

@@ -1,0 +1,47 @@
+{
+  "testrail": {
+    "enabled": false,
+    "base_url": "https://your-company.testrail.io",
+    "username": "${TESTRAIL_USERNAME}",
+    "api_key": "${TESTRAIL_API_KEY}",
+    "project_id": 1,
+    "suite_id": 1,
+    "description": "TestRail integration for automated test result publishing"
+  },
+  "jira": {
+    "enabled": false,
+    "base_url": "https://your-company.atlassian.net",
+    "username": "${JIRA_USERNAME}",
+    "api_token": "${JIRA_API_TOKEN}",
+    "project_key": "TEST",
+    "issue_type": "Task",
+    "description": "Jira integration for test execution tracking"
+  },
+  "confluence": {
+    "enabled": false,
+    "base_url": "https://your-company.atlassian.net",
+    "username": "${CONFLUENCE_USERNAME}",
+    "api_token": "${CONFLUENCE_API_TOKEN}",
+    "space_key": "TEST",
+    "parent_page_id": "",
+    "description": "Confluence integration for test report documentation"
+  },
+  "settings": {
+    "auto_close_testrail_runs": true,
+    "create_jira_issues_on_failure": true,
+    "update_confluence_on_each_run": true,
+    "notification_email": "test-team@company.com",
+    "retention_days": 30
+  },
+  "templates": {
+    "testrail_run_name": "Automated Test Run - {timestamp}",
+    "jira_issue_summary": "Test Execution: {suite_name} - {timestamp}",
+    "confluence_page_title": "Test Report: {suite_name} - {date}"
+  },
+  "quality_gates": {
+    "min_pass_rate": 80.0,
+    "max_failed_tests": 10,
+    "max_execution_time": 600,
+    "required_coverage": 70.0
+  }
+}

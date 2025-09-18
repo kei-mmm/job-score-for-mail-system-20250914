@@ -1,0 +1,65 @@
+# Batch Processing Dockerfile for Job Matching System (UV-based)
+# バッチ処理専用コンテナ（uvベース）
+FROM python:3.11-slim
+
+# システム依存関係インストール
+RUN apt-get update && apt-get install -y \
+    gcc \
+    g++ \
+    libpq-dev \
+    curl \
+    cron \
+    && rm -rf /var/lib/apt/lists/*
+
+# uvのインストール
+RUN pip install --no-cache-dir uv
+
+# 作業ディレクトリ設定
+WORKDIR /app
+
+# Pythonの設定
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
+    UV_CACHE_DIR=/tmp/uv-cache
+
+# プロジェクト設定ファイルをコピー
+COPY pyproject.toml uv.lock ./
+
+# 本番依存関係のみインストール
+RUN uv sync --frozen --no-dev
+
+# アプリケーションコードをコピー
+COPY . .
+
+# バッチ処理用ディレクトリ作成
+RUN mkdir -p /app/logs /app/batch_data /app/temp && \
+    chmod 755 /app/logs /app/batch_data /app/temp
+
+# cron設定用ディレクトリ
+RUN mkdir -p /etc/cron.d
+
+# バッチ処理スケジュール設定
+COPY batch_cron /etc/cron.d/batch_cron
+RUN chmod 0644 /etc/cron.d/batch_cron && \
+    crontab /etc/cron.d/batch_cron
+
+# バッチ実行スクリプト
+COPY scripts/run_batch.sh /app/scripts/
+RUN chmod +x /app/scripts/run_batch.sh
+
+# 非rootユーザー作成
+RUN groupadd -r batchuser && useradd -r -g batchuser batchuser && \
+    chown -R batchuser:batchuser /app
+USER batchuser
+
+# ヘルスチェック（バッチプロセス監視）
+HEALTHCHECK --interval=60s --timeout=30s --start-period=10s --retries=3 \
+    CMD pgrep -f "python.*batch" || exit 1
+
+# 環境変数設定
+ENV BATCH_MODE=true
+ENV LOG_LEVEL=INFO
+
+# バッチ処理起動
+CMD ["uv", "run", "python", "-m", "app.batch.scheduler"]

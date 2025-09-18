@@ -1,0 +1,118 @@
+config:
+  target: 'http://localhost:8000'
+  phases:
+    # Warm-up phase
+    - duration: 30
+      arrivalRate: 5
+      name: "Warm-up"
+
+    # Ramp-up phase
+    - duration: 60
+      arrivalRate: 10
+      rampTo: 50
+      name: "Ramp-up"
+
+    # Sustained load
+    - duration: 120
+      arrivalRate: 50
+      name: "Sustained load"
+
+    # Peak load
+    - duration: 60
+      arrivalRate: 100
+      name: "Peak load"
+
+    # Cool down
+    - duration: 30
+      arrivalRate: 10
+      name: "Cool down"
+
+  processor: "./load-test-processor.js"
+
+scenarios:
+  - name: "Job Search Flow"
+    weight: 40
+    flow:
+      - get:
+          url: "/api/v1/jobs/search"
+          capture:
+            - json: "$.items[0].job_id"
+              as: "jobId"
+      - get:
+          url: "/api/v1/jobs/{{ jobId }}"
+      - think: 2
+      - get:
+          url: "/api/v1/recommendations/personalized"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+
+  - name: "User Authentication Flow"
+    weight: 20
+    flow:
+      - post:
+          url: "/api/v1/auth/register"
+          json:
+            email: "test{{ $randomString() }}@example.com"
+            password: "TestPass123!"
+            age_range: "20-24"
+            gender: "男性"
+          capture:
+            - json: "$.access_token"
+              as: "authToken"
+      - think: 1
+      - post:
+          url: "/api/v1/auth/login"
+          json:
+            email: "{{ email }}"
+            password: "TestPass123!"
+
+  - name: "Job Application Flow"
+    weight: 30
+    flow:
+      - get:
+          url: "/api/v1/jobs/search?employment_type=full_time"
+          capture:
+            - json: "$.items[0].job_id"
+              as: "jobId"
+      - post:
+          url: "/api/v1/jobs/{{ jobId }}/apply"
+          headers:
+            Authorization: "Bearer {{ authToken }}"
+          json:
+            cover_letter: "パフォーマンステスト用の応募文です。"
+            resume_url: "https://example.com/resume.pdf"
+
+  - name: "Analytics and Monitoring"
+    weight: 10
+    flow:
+      - get:
+          url: "/health"
+      - get:
+          url: "/api/v1/jobs/featured"
+      - get:
+          url: "/api/v1/recommendations/trending"
+
+# Performance thresholds
+expect:
+  - statusCode: 200
+  - contentType: json
+  - hasProperty: data
+  - maxErrorRate: 5
+  - maxResponseTime: 2000
+
+plugins:
+  metrics-by-endpoint:
+    useOnlyRequestNames: true
+
+  ensure:
+    thresholds:
+      - http.response_time:
+          p95: 1500
+          p99: 2000
+      - http.response_time.search:
+          median: 300
+          p95: 800
+      - http.response_time.auth:
+          median: 200
+          p95: 500
+      - http.codes.200: 95

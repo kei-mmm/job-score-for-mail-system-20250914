@@ -1,0 +1,351 @@
+name: Performance Tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # 性能テストを毎日午前3時に実行
+    - cron: '0 3 * * *'
+
+env:
+  PYTHON_VERSION: '3.11'
+  DATABASE_URL: postgresql://test_user:test_password@localhost:5432/test_job_matching
+
+jobs:
+  performance-benchmarks:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_USER: test_user
+          POSTGRES_DB: test_job_matching
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+      redis:
+        image: redis:7-alpine
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+        cache: 'pip'
+
+    - name: Install system dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y postgresql-client
+
+    - name: Install Python dependencies
+      run: |
+        cd src/backend
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install -r requirements-test.txt
+
+    - name: Set up test database
+      run: |
+        cd src/backend
+        python -c "
+        from app.core.database import engine, Base
+        from app.models import *
+        Base.metadata.create_all(bind=engine)
+        print('✅ Database tables created')
+        "
+
+    - name: Download previous benchmark results
+      continue-on-error: true
+      run: |
+        # 前回のベンチマーク結果をダウンロードして比較用に使用
+        curl -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+             -H "Accept: application/vnd.github.v3.raw" \
+             -o previous_benchmark.json \
+             "https://api.github.com/repos/${{ github.repository }}/contents/benchmark_results.json" || echo "No previous benchmark found"
+
+    - name: Run Performance Benchmarks
+      run: |
+        cd src/backend
+        python -m pytest tests/performance/benchmark_tests.py \
+          --benchmark-only \
+          --benchmark-warmup=on \
+          --benchmark-warmup-iterations=2 \
+          --benchmark-min-rounds=5 \
+          --benchmark-max-time=30 \
+          --benchmark-json=benchmark_results.json \
+          --benchmark-histogram=benchmark_histogram \
+          --benchmark-save=performance_benchmarks \
+          --benchmark-compare=mean \
+          --benchmark-compare-fail=mean:20% \
+          -v
+
+    - name: Run API Performance Tests
+      run: |
+        cd src/backend
+        # APIサーバーを起動
+        python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 &
+        sleep 10
+
+        # API性能テスト実行
+        python -m pytest tests/performance/benchmark_tests.py::PerformanceBenchmarkTests::test_job_search_api_performance \
+          --benchmark-only \
+          --benchmark-json=api_benchmark_results.json \
+          -v
+
+        # サーバー停止
+        pkill -f "uvicorn app.main:app" || true
+
+    - name: Generate Performance Report
+      run: |
+        cd src/backend
+        python -c "
+        import json
+        import os
+        from datetime import datetime
+
+        # ベンチマーク結果を読み込み
+        results = {}
+        if os.path.exists('benchmark_results.json'):
+            with open('benchmark_results.json', 'r') as f:
+                results = json.load(f)
+
+        # 性能サマリーレポート生成
+        report = {
+            'timestamp': datetime.now().isoformat(),
+            'commit': '${{ github.sha }}',
+            'branch': '${{ github.ref_name }}',
+            'performance_summary': {
+                'total_benchmarks': len(results.get('benchmarks', [])),
+                'fastest_test': None,
+                'slowest_test': None,
+                'performance_issues': []
+            },
+            'requirements_check': {
+                'api_response_time': '< 3.0s',
+                'db_query_time': '< 0.1s',
+                'user_registration': '< 2.0s',
+                'recommendation': '< 5.0s'
+            }
+        }
+
+        fastest_time = float('inf')
+        slowest_time = 0
+
+        for benchmark in results.get('benchmarks', []):
+            name = benchmark.get('name', '')
+            stats = benchmark.get('stats', {})
+            median = stats.get('median', 0)
+
+            if median < fastest_time:
+                fastest_time = median
+                report['performance_summary']['fastest_test'] = {
+                    'name': name,
+                    'time': median
+                }
+
+            if median > slowest_time:
+                slowest_time = median
+                report['performance_summary']['slowest_test'] = {
+                    'name': name,
+                    'time': median
+                }
+
+            # 性能要件チェック
+            if 'job_search_api' in name and median > 3.0:
+                report['performance_summary']['performance_issues'].append({
+                    'test': name,
+                    'issue': 'API response time exceeds 3.0s requirement',
+                    'actual_time': median,
+                    'requirement': '< 3.0s'
+                })
+
+            if 'database_query' in name and median > 0.1:
+                report['performance_summary']['performance_issues'].append({
+                    'test': name,
+                    'issue': 'Database query time exceeds 0.1s requirement',
+                    'actual_time': median,
+                    'requirement': '< 0.1s'
+                })
+
+        with open('performance_report.json', 'w') as f:
+            json.dump(report, f, indent=2)
+
+        print('📊 Performance report generated')
+        "
+
+    - name: Performance Regression Check
+      run: |
+        cd src/backend
+        if [ -f "previous_benchmark.json" ] && [ -f "benchmark_results.json" ]; then
+          python -c "
+          import json
+
+          # 前回と今回の結果を比較
+          with open('previous_benchmark.json', 'r') as f:
+              previous = json.load(f)
+
+          with open('benchmark_results.json', 'r') as f:
+              current = json.load(f)
+
+          regressions = []
+
+          for prev_bench in previous.get('benchmarks', []):
+              prev_name = prev_bench.get('name', '')
+              prev_median = prev_bench.get('stats', {}).get('median', 0)
+
+              for curr_bench in current.get('benchmarks', []):
+                  curr_name = curr_bench.get('name', '')
+                  curr_median = curr_bench.get('stats', {}).get('median', 0)
+
+                  if prev_name == curr_name:
+                      regression_pct = ((curr_median - prev_median) / prev_median) * 100
+
+                      if regression_pct > 20:  # 20%以上の性能劣化
+                          regressions.append({
+                              'test': curr_name,
+                              'previous_time': prev_median,
+                              'current_time': curr_median,
+                              'regression_percent': regression_pct
+                          })
+
+          if regressions:
+              print('🚨 Performance regressions detected:')
+              for reg in regressions:
+                  print(f'  - {reg[\"test\"]}: {reg[\"regression_percent\"]:.1f}% slower')
+                  print(f'    Previous: {reg[\"previous_time\"]:.4f}s, Current: {reg[\"current_time\"]:.4f}s')
+              exit(1)
+          else:
+              print('✅ No significant performance regressions detected')
+          "
+        else
+          echo "📝 No previous benchmark data for comparison"
+        fi
+
+    - name: Upload Performance Results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: performance-test-results
+        path: |
+          src/backend/benchmark_results.json
+          src/backend/api_benchmark_results.json
+          src/backend/performance_report.json
+          src/backend/benchmark_histogram.svg
+          src/backend/performance_benchmarks.json
+
+    - name: Performance Summary
+      if: always()
+      run: |
+        cd src/backend
+        if [ -f "performance_report.json" ]; then
+          echo "## 🚀 Performance Test Results" >> $GITHUB_STEP_SUMMARY
+
+          # 基本統計
+          TOTAL_BENCHMARKS=$(jq -r '.performance_summary.total_benchmarks // 0' performance_report.json)
+          echo "📊 **Total Benchmarks**: $TOTAL_BENCHMARKS" >> $GITHUB_STEP_SUMMARY
+
+          # 最速・最遅テスト
+          FASTEST_TEST=$(jq -r '.performance_summary.fastest_test.name // "N/A"' performance_report.json)
+          FASTEST_TIME=$(jq -r '.performance_summary.fastest_test.time // 0' performance_report.json)
+          SLOWEST_TEST=$(jq -r '.performance_summary.slowest_test.name // "N/A"' performance_report.json)
+          SLOWEST_TIME=$(jq -r '.performance_summary.slowest_test.time // 0' performance_report.json)
+
+          echo "🏃 **Fastest Test**: $FASTEST_TEST (${FASTEST_TIME}s)" >> $GITHUB_STEP_SUMMARY
+          echo "🐌 **Slowest Test**: $SLOWEST_TEST (${SLOWEST_TIME}s)" >> $GITHUB_STEP_SUMMARY
+
+          # 性能問題
+          ISSUES_COUNT=$(jq -r '.performance_summary.performance_issues | length' performance_report.json 2>/dev/null || echo "0")
+
+          if [ "$ISSUES_COUNT" -gt "0" ]; then
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "⚠️ **Performance Issues Found**: $ISSUES_COUNT" >> $GITHUB_STEP_SUMMARY
+
+            jq -r '.performance_summary.performance_issues[] | "- " + .test + ": " + .issue' performance_report.json >> $GITHUB_STEP_SUMMARY
+          else
+            echo "✅ **Status**: All performance requirements met" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "📈 Detailed performance data is available in the artifacts." >> $GITHUB_STEP_SUMMARY
+        else
+          echo "⚠️ Performance report not generated." >> $GITHUB_STEP_SUMMARY
+        fi
+
+    - name: Commit Performance Results
+      if: github.ref == 'refs/heads/main'
+      run: |
+        cd src/backend
+        if [ -f "benchmark_results.json" ]; then
+          # メインブランチの場合、ベンチマーク結果をコミット
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+
+          cp benchmark_results.json ../../benchmark_results.json
+
+          git add ../../benchmark_results.json
+          git commit -m "📊 Update performance benchmark results [skip ci]" || echo "No changes to commit"
+          git push || echo "Failed to push benchmark results"
+        fi
+
+    - name: Create Performance Issue
+      if: failure()
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const title = `🐌 Performance Test Failed - ${context.ref}`;
+          const body = `
+          ## Performance Test Failure Report
+
+          **Branch**: ${context.ref}
+          **Commit**: ${context.sha}
+          **Run**: ${context.runNumber}
+
+          ### Summary
+          The automated performance tests have detected issues that require attention.
+
+          ### Possible Issues
+          - Performance regression detected (>20% slower than baseline)
+          - API response times exceeding requirements (>3.0s)
+          - Database query performance degradation (>0.1s)
+          - Memory usage exceeding limits
+
+          ### Next Steps
+          1. Review the performance test results in the [workflow run](${context.payload.repository.html_url}/actions/runs/${context.runId})
+          2. Download and analyze the benchmark artifacts
+          3. Profile the application to identify bottlenecks
+          4. Optimize the identified performance issues
+          5. Re-run performance tests
+
+          ### Resources
+          - [Performance Testing Guide](docs/performance-testing.md)
+          - [Optimization Strategies](docs/performance-optimization.md)
+
+          This issue was created automatically by the performance testing workflow.
+          `;
+
+          github.rest.issues.create({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            title: title,
+            body: body,
+            labels: ['performance', 'bug', 'medium-priority']
+          });

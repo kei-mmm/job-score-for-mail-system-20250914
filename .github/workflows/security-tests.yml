@@ -1,0 +1,286 @@
+name: Security Tests (OWASP ZAP)
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # 毎日午前2時にセキュリティスキャンを実行
+    - cron: '0 2 * * *'
+
+env:
+  PYTHON_VERSION: '3.11'
+  NODE_VERSION: '18'
+
+jobs:
+  owasp-zap-security-scan:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_USER: test_user
+          POSTGRES_DB: test_job_matching
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+
+    - name: Install Python dependencies
+      run: |
+        cd src/backend
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install -r requirements-test.txt
+        pip install python-owasp-zap-v2.4
+
+    - name: Install Node.js dependencies
+      run: |
+        cd src/frontend
+        npm ci
+
+    - name: Install OWASP ZAP
+      run: |
+        wget -q https://github.com/zaproxy/zaproxy/releases/download/v2.14.0/ZAP_2_14_0_unix.sh -O zap_installer.sh
+        chmod +x zap_installer.sh
+        sudo ./zap_installer.sh -q
+        sudo ln -s /opt/zaproxy/zap.sh /usr/local/bin/zap.sh
+
+    - name: Build and start backend
+      run: |
+        cd src/backend
+        export DATABASE_URL=postgresql://test_user:test_password@localhost:5432/test_job_matching
+        export JWT_SECRET_KEY=test_jwt_secret_for_security_testing
+        python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 &
+        sleep 10
+        curl -f http://localhost:8000/health || exit 1
+
+    - name: Build and start frontend
+      run: |
+        cd src/frontend
+        export NEXT_PUBLIC_API_URL=http://localhost:8000
+        npm run build
+        npm start &
+        sleep 15
+        curl -f http://localhost:3000 || exit 1
+
+    - name: Wait for applications to be ready
+      run: |
+        echo "Waiting for applications to be fully ready..."
+        sleep 30
+
+    - name: Run OWASP ZAP Security Scan
+      run: |
+        cd src/backend/tests/security
+        python zap_security_test.py
+      env:
+        ZAP_PROXY_PORT: 8080
+        TARGET_URL: http://localhost:3000
+        API_BASE_URL: http://localhost:8000
+
+    - name: Run Security Test Suite
+      run: |
+        cd src/backend
+        python -m pytest tests/security/ -v \
+          --junitxml=test-results/security-tests.xml \
+          -k "test_frontend_security_scan or test_api_security_scan"
+
+    - name: Upload Security Test Results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: security-test-results
+        path: |
+          src/backend/test-results/
+          src/backend/owasp_zap_security_report.json
+          src/backend/test_security_report.json
+
+    - name: Security Report Summary
+      if: always()
+      run: |
+        if [ -f "src/backend/owasp_zap_security_report.json" ]; then
+          echo "## 🛡️ Security Scan Results" >> $GITHUB_STEP_SUMMARY
+
+          HIGH_ALERTS=$(jq -r '.summary.high_risk_alerts // 0' src/backend/owasp_zap_security_report.json)
+          MEDIUM_ALERTS=$(jq -r '.summary.medium_risk_alerts // 0' src/backend/owasp_zap_security_report.json)
+          LOW_ALERTS=$(jq -r '.summary.low_risk_alerts // 0' src/backend/owasp_zap_security_report.json)
+
+          echo "| Risk Level | Count |" >> $GITHUB_STEP_SUMMARY
+          echo "|------------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| 🚨 High | $HIGH_ALERTS |" >> $GITHUB_STEP_SUMMARY
+          echo "| ⚠️ Medium | $MEDIUM_ALERTS |" >> $GITHUB_STEP_SUMMARY
+          echo "| 📝 Low | $LOW_ALERTS |" >> $GITHUB_STEP_SUMMARY
+
+          if [ "$HIGH_ALERTS" -gt "0" ]; then
+            echo "❌ **CRITICAL**: High risk vulnerabilities found!" >> $GITHUB_STEP_SUMMARY
+            echo "🚨 **Action Required**: Review and fix high-risk security issues before deployment." >> $GITHUB_STEP_SUMMARY
+          elif [ "$MEDIUM_ALERTS" -gt "5" ]; then
+            echo "⚠️ **WARNING**: Multiple medium risk vulnerabilities found." >> $GITHUB_STEP_SUMMARY
+            echo "📋 **Recommendation**: Plan security fixes for next sprint." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "✅ **PASSED**: No critical security issues found." >> $GITHUB_STEP_SUMMARY
+          fi
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "📊 Full security report is available in the artifacts." >> $GITHUB_STEP_SUMMARY
+        else
+          echo "⚠️ Security report not found. Check test execution logs." >> $GITHUB_STEP_SUMMARY
+        fi
+
+    - name: Fail on High Risk Vulnerabilities
+      run: |
+        if [ -f "src/backend/owasp_zap_security_report.json" ]; then
+          HIGH_ALERTS=$(jq -r '.summary.high_risk_alerts // 0' src/backend/owasp_zap_security_report.json)
+          if [ "$HIGH_ALERTS" -gt "0" ]; then
+            echo "❌ SECURITY GATE FAILED: $HIGH_ALERTS high-risk vulnerabilities found"
+            echo "🚨 Deployment blocked due to critical security issues"
+            exit 1
+          fi
+        fi
+
+    - name: Create Security Issue (on failure)
+      if: failure()
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const title = `🚨 Security Scan Failed - ${context.ref}`;
+          const body = `
+          ## Security Scan Failure Report
+
+          **Branch**: ${context.ref}
+          **Commit**: ${context.sha}
+          **Run**: ${context.runNumber}
+
+          ### Summary
+          The automated security scan has detected high-risk vulnerabilities that require immediate attention.
+
+          ### Next Steps
+          1. Review the security test results in the [workflow run](${context.payload.repository.html_url}/actions/runs/${context.runId})
+          2. Download and analyze the security report artifacts
+          3. Fix identified vulnerabilities
+          4. Re-run security tests
+
+          ### Resources
+          - [OWASP Top 10](https://owasp.org/Top10/)
+          - [Security Testing Guide](docs/security-testing.md)
+
+          This issue was created automatically by the security testing workflow.
+          `;
+
+          github.rest.issues.create({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            title: title,
+            body: body,
+            labels: ['security', 'bug', 'high-priority']
+          });
+
+  dependency-security-scan:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+
+    - name: Install Python dependencies
+      run: |
+        cd src/backend
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install -r requirements-test.txt
+
+    - name: Install Node.js dependencies
+      run: |
+        cd src/frontend
+        npm ci
+
+    - name: Run Python Security Audit (Safety)
+      run: |
+        cd src/backend
+        safety check --json --output safety-report.json || true
+        safety check
+
+    - name: Run Python Security Audit (Bandit)
+      run: |
+        cd src/backend
+        bandit -r app/ -f json -o bandit-report.json || true
+        bandit -r app/ -f txt
+
+    - name: Run Node.js Security Audit
+      run: |
+        cd src/frontend
+        npm audit --json > npm-audit-report.json || true
+        npm audit
+
+    - name: Run Semgrep SAST Analysis
+      run: |
+        python -m pip install semgrep
+        semgrep --config=auto src/ --json --output=semgrep-report.json || true
+        semgrep --config=auto src/
+
+    - name: Upload Security Audit Results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: dependency-security-results
+        path: |
+          src/backend/safety-report.json
+          src/backend/bandit-report.json
+          src/frontend/npm-audit-report.json
+          semgrep-report.json
+
+    - name: Security Audit Summary
+      if: always()
+      run: |
+        echo "## 🔍 Dependency Security Audit Results" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+
+        # Python Safety Check
+        if [ -f "src/backend/safety-report.json" ]; then
+          SAFETY_VULNS=$(jq -r 'length' src/backend/safety-report.json 2>/dev/null || echo "0")
+          echo "🐍 **Python Dependencies**: $SAFETY_VULNS vulnerabilities found" >> $GITHUB_STEP_SUMMARY
+        fi
+
+        # Node.js Audit
+        if [ -f "src/frontend/npm-audit-report.json" ]; then
+          NPM_HIGH=$(jq -r '.metadata.vulnerabilities.high // 0' src/frontend/npm-audit-report.json 2>/dev/null || echo "0")
+          NPM_CRITICAL=$(jq -r '.metadata.vulnerabilities.critical // 0' src/frontend/npm-audit-report.json 2>/dev/null || echo "0")
+          echo "📦 **Node.js Dependencies**: $NPM_CRITICAL critical, $NPM_HIGH high severity vulnerabilities" >> $GITHUB_STEP_SUMMARY
+        fi
+
+        # Bandit Static Analysis
+        if [ -f "src/backend/bandit-report.json" ]; then
+          BANDIT_HIGH=$(jq -r '.results | map(select(.issue_severity == "HIGH")) | length' src/backend/bandit-report.json 2>/dev/null || echo "0")
+          echo "🔬 **Static Analysis**: $BANDIT_HIGH high severity issues found" >> $GITHUB_STEP_SUMMARY
+        fi
+
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "📋 Detailed reports are available in the artifacts section." >> $GITHUB_STEP_SUMMARY

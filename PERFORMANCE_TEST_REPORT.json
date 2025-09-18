@@ -1,0 +1,83 @@
+{
+  "test_summary": {
+    "total_tests": 4,
+    "total_requests": 10106,
+    "total_errors": 0,
+    "overall_success_rate_percent": 100.0,
+    "test_execution_date": "2025-09-18T08:23:58.938441"
+  },
+  "performance_metrics": {
+    "average_throughput": 243649.32,
+    "average_response_time_seconds": 0.3751,
+    "maximum_response_time_seconds": 1.3698
+  },
+  "system_resources": {
+    "average_cpu_percent": 14.64,
+    "maximum_cpu_percent": 20.5,
+    "average_memory_mb": 13768.49,
+    "maximum_memory_mb": 14022.58,
+    "maximum_threads": 2
+  },
+  "test_details": [
+    {
+      "test_name": "スコア計算パフォーマンステスト",
+      "duration_seconds": 1.6,
+      "throughput": 62.63,
+      "success_rate_percent": 100.0,
+      "total_requests": 100,
+      "error_count": 0,
+      "avg_response_time_seconds": 0.0158,
+      "p95_response_time_seconds": 0.0175,
+      "memory_usage_mb": 13746.91,
+      "cpu_usage_percent": 18.1,
+      "concurrent_users": 1000
+    },
+    {
+      "test_name": "バッチ処理負荷テスト",
+      "duration_seconds": 0.1,
+      "throughput": 965630.73,
+      "success_rate_percent": 100.0,
+      "total_requests": 5,
+      "error_count": 0,
+      "avg_response_time_seconds": 0.1034,
+      "p95_response_time_seconds": 0.1034,
+      "memory_usage_mb": 13708.83,
+      "cpu_usage_percent": 12.6,
+      "concurrent_users": 5
+    },
+    {
+      "test_name": "並行API要求負荷テスト",
+      "duration_seconds": 1.17,
+      "throughput": 8538.88,
+      "success_rate_percent": 100.0,
+      "total_requests": 10000,
+      "error_count": 0,
+      "avg_response_time_seconds": 0.0116,
+      "p95_response_time_seconds": 0.0143,
+      "memory_usage_mb": 13727.3,
+      "cpu_usage_percent": 12.7,
+      "concurrent_users": 100
+    },
+    {
+      "test_name": "メモリ集約操作パフォーマンステスト",
+      "duration_seconds": 1.37,
+      "throughput": 365.02,
+      "success_rate_percent": 100,
+      "total_requests": 1,
+      "error_count": 0,
+      "avg_response_time_seconds": 1.3698,
+      "p95_response_time_seconds": 1.3698,
+      "memory_usage_mb": 14020.77,
+      "cpu_usage_percent": 14.9,
+      "concurrent_users": 1
+    }
+  ],
+  "resource_timeline": [
+    {
+      "timestamp": 1758151428.691305,
+      "cpu_percent": 16.4,
+      "memory_mb": 13750.75,
+      "active_threads": 2
+    }
+  ]
+}

@@ -1,0 +1,241 @@
+name: Smoke Tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # スモークテストを1時間ごとに実行
+    - cron: '0 * * * *'
+  workflow_dispatch:
+    # 手動実行可能
+
+env:
+  PYTHON_VERSION: '3.11'
+  DATABASE_URL: postgresql://test_user:test_password@localhost:5432/test_job_matching
+
+jobs:
+  smoke-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10  # スモークテストは短時間で完了
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_USER: test_user
+          POSTGRES_DB: test_job_matching
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+        cache: 'pip'
+
+    - name: Install dependencies
+      run: |
+        cd src/backend
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install -r requirements-test.txt
+
+    - name: Set up test database
+      run: |
+        cd src/backend
+        python -c "
+        from app.core.database import engine, Base
+        from app.models import *
+        Base.metadata.create_all(bind=engine)
+        print('✅ Database setup completed')
+        "
+
+    - name: Run Smoke Tests
+      run: |
+        cd src/backend
+        python -m pytest tests/smoke/smoke_test_suite.py \
+          -v \
+          -m smoke \
+          --tb=short \
+          --durations=10 \
+          --junitxml=smoke_test_results.xml \
+          --timeout=300
+
+    - name: Validate Smoke Test Results
+      run: |
+        cd src/backend
+        if [ -f "smoke_test_report.json" ]; then
+          echo "📊 Smoke Test Results:"
+          cat smoke_test_report.json | jq '.smoke_test_report.summary'
+
+          # 重要なチェック項目が全て PASS していることを確認
+          SYSTEM_STATUS=$(cat smoke_test_report.json | jq -r '.smoke_test_report.summary.system_startup')
+          DB_STATUS=$(cat smoke_test_report.json | jq -r '.smoke_test_report.summary.database_connection')
+          API_STATUS=$(cat smoke_test_report.json | jq -r '.smoke_test_report.summary.api_endpoints')
+          AUTH_STATUS=$(cat smoke_test_report.json | jq -r '.smoke_test_report.summary.authentication')
+
+          if [[ "$SYSTEM_STATUS" != "✅ PASS" ]] || [[ "$DB_STATUS" != "✅ PASS" ]] || [[ "$API_STATUS" != "✅ PASS" ]] || [[ "$AUTH_STATUS" != "✅ PASS" ]]; then
+            echo "❌ Critical smoke test failures detected"
+            exit 1
+          else
+            echo "✅ All critical smoke tests passed"
+          fi
+        else
+          echo "⚠️ Smoke test report not found"
+        fi
+
+    - name: Check Response Times
+      run: |
+        cd src/backend
+        # レスポンス時間をチェック（スモークテストの結果から）
+        python -c "
+        import json
+        import sys
+
+        try:
+            with open('smoke_test_report.json', 'r') as f:
+                report = json.load(f)
+
+            duration = report['smoke_test_report']['total_duration']
+            print(f'Total smoke test duration: {duration:.2f}s')
+
+            # スモークテストは5分以内に完了すべき
+            if duration > 300:
+                print(f'❌ Smoke tests took too long: {duration}s > 300s')
+                sys.exit(1)
+            else:
+                print(f'✅ Smoke tests completed within time limit')
+
+        except FileNotFoundError:
+            print('⚠️ No smoke test report found')
+        except Exception as e:
+            print(f'❌ Error checking smoke test results: {e}')
+            sys.exit(1)
+        "
+
+    - name: Upload Test Results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: smoke-test-results
+        path: |
+          src/backend/smoke_test_results.xml
+          src/backend/smoke_test_report.json
+
+    - name: Create System Status Summary
+      if: always()
+      run: |
+        cd src/backend
+        echo "## 🚀 Smoke Test Summary" >> $GITHUB_STEP_SUMMARY
+
+        if [ -f "smoke_test_report.json" ]; then
+          # システム状態を GitHub Step Summary に表示
+          echo "### System Status" >> $GITHUB_STEP_SUMMARY
+
+          SYSTEM_STATUS=$(cat smoke_test_report.json | jq -r '.smoke_test_report.summary.system_startup')
+          DB_STATUS=$(cat smoke_test_report.json | jq -r '.smoke_test_report.summary.database_connection')
+          API_STATUS=$(cat smoke_test_report.json | jq -r '.smoke_test_report.summary.api_endpoints')
+          AUTH_STATUS=$(cat smoke_test_report.json | jq -r '.smoke_test_report.summary.authentication')
+          CORE_STATUS=$(cat smoke_test_report.json | jq -r '.smoke_test_report.summary.core_functionality')
+          PERF_STATUS=$(cat smoke_test_report.json | jq -r '.smoke_test_report.summary.performance_basic')
+          SEC_STATUS=$(cat smoke_test_report.json | jq -r '.smoke_test_report.summary.security_basic')
+
+          echo "| Component | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| System Startup | $SYSTEM_STATUS |" >> $GITHUB_STEP_SUMMARY
+          echo "| Database Connection | $DB_STATUS |" >> $GITHUB_STEP_SUMMARY
+          echo "| API Endpoints | $API_STATUS |" >> $GITHUB_STEP_SUMMARY
+          echo "| Authentication | $AUTH_STATUS |" >> $GITHUB_STEP_SUMMARY
+          echo "| Core Functionality | $CORE_STATUS |" >> $GITHUB_STEP_SUMMARY
+          echo "| Performance Basic | $PERF_STATUS |" >> $GITHUB_STEP_SUMMARY
+          echo "| Security Basic | $SEC_STATUS |" >> $GITHUB_STEP_SUMMARY
+
+          # 実行時間
+          DURATION=$(cat smoke_test_report.json | jq -r '.smoke_test_report.total_duration')
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**⏱️ Execution Time**: ${DURATION}s" >> $GITHUB_STEP_SUMMARY
+
+          # 検証されたクリティカルパス
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 🔍 Verified Critical Paths" >> $GITHUB_STEP_SUMMARY
+          cat smoke_test_report.json | jq -r '.smoke_test_report.critical_paths_verified[]' | while read path; do
+            echo "- ✅ $path" >> $GITHUB_STEP_SUMMARY
+          done
+
+        else
+          echo "⚠️ **Status**: Smoke test report not available" >> $GITHUB_STEP_SUMMARY
+        fi
+
+    - name: Create Alert Issue on Failure
+      if: failure()
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const title = `🚨 Smoke Test Failure - ${context.ref}`;
+          const body = `
+          ## 🚨 Critical System Issue Detected
+
+          **Branch**: ${context.ref}
+          **Commit**: ${context.sha}
+          **Run**: ${context.runNumber}
+          **Timestamp**: ${new Date().toISOString()}
+
+          ### ❌ Smoke Test Failure
+          The automated smoke tests have detected critical system failures that require immediate attention.
+
+          ### 🔍 Immediate Actions Required
+          1. **Check system health**: Verify all services are running
+          2. **Review logs**: Check application and database logs for errors
+          3. **Validate deployment**: Ensure latest deployment completed successfully
+          4. **Test manually**: Manually verify core functionality
+
+          ### 📊 Test Results
+          Download the smoke test results from the [workflow run](${context.payload.repository.html_url}/actions/runs/${context.runId}) for detailed analysis.
+
+          ### 🚨 Impact Assessment
+          - **Severity**: HIGH - Core system functionality may be compromised
+          - **User Impact**: Potential service disruption
+          - **Business Impact**: Critical features may be unavailable
+
+          ### 📋 Critical Components to Check
+          - Application startup and health endpoints
+          - Database connectivity and data integrity
+          - Authentication and authorization
+          - Core API endpoints
+          - Basic security protections
+
+          ### 🔧 Recovery Steps
+          1. Rollback to last known good state if necessary
+          2. Fix identified issues
+          3. Re-run smoke tests to verify fix
+          4. Monitor system stability
+
+          This issue was created automatically by the smoke testing workflow.
+          Please resolve urgently and close this issue when the system is stable.
+          `;
+
+          github.rest.issues.create({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            title: title,
+            body: body,
+            labels: ['critical', 'smoke-test-failure', 'system-health', 'high-priority'],
+            assignees: [] // Add relevant team members here
+          });
+
+    - name: Notify on Success
+      if: success()
+      run: |
+        echo "✅ Smoke tests passed - System is healthy"
+        echo "🎉 All critical paths verified successfully"

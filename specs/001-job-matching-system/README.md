@@ -90,13 +90,13 @@
 
 ### コア仕様
 - `comprehensive_integrated_specification_final_v5.0.md` - 統合仕様書
-- `data-model.md` - データモデル定義（14テーブル）
+- `data-model.md` - データモデル定義（20テーブル、ERダイアグラム v2.0準拠）
 - `answers.md` - 実装詳細Q&A
 
 ### データモデル
-- ERD: `20250904_er_complete_v2.0.mmd`
-- テーブル数: 14
-- 主要エンティティ: jobs, users, scoring, email
+- ERD: `20250904_er_complete_v2.0.mmd`（v2.0準拠）
+- テーブル数: 21（コア7 + 処理系7 + マスター7）
+- 主要エンティティ: jobs, jobs_match_raw, jobs_contents_raw, users, user_actions, user_profiles, daily_email_queue
 
 ---
 

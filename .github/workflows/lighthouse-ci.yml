@@ -1,0 +1,417 @@
+name: Lighthouse CI Performance Tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # パフォーマンステストを毎日午前2時に実行
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    # 手動実行可能
+
+env:
+  NODE_VERSION: '18'
+  PYTHON_VERSION: '3.11'
+
+jobs:
+  lighthouse-performance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_USER: test_user
+          POSTGRES_DB: test_job_matching
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+        cache: 'npm'
+        cache-dependency-path: src/frontend/package-lock.json
+
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+        cache: 'pip'
+
+    - name: Install Backend Dependencies
+      run: |
+        cd src/backend
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Setup Test Database
+      run: |
+        cd src/backend
+        export DATABASE_URL=postgresql://test_user:test_password@localhost:5432/test_job_matching
+        python -c "
+        from app.core.database import engine, Base
+        from app.models import *
+        Base.metadata.create_all(bind=engine)
+        print('✅ Database setup completed')
+        "
+
+    - name: Create Test Data
+      run: |
+        cd src/backend
+        export DATABASE_URL=postgresql://test_user:test_password@localhost:5432/test_job_matching
+        python -c "
+        from app.core.database import SessionLocal
+        from app.models import Company, Job, User
+        from datetime import datetime
+        import hashlib
+
+        db = SessionLocal()
+
+        # テスト用企業データ
+        for i in range(10):
+            company = Company(
+                company_id=i + 1,
+                company_name=f'パフォーマンステスト企業{i + 1}',
+                industry_category='IT・通信',
+                employee_count='100-299人',
+                capital=50000000,
+                business_outline='Lighthouse CI用テスト企業',
+                website_url=f'https://lighthouse-test-{i}.com',
+                status='active'
+            )
+            db.merge(company)
+
+        # テスト用求人データ
+        for i in range(50):
+            job = Job(
+                job_id=i + 1,
+                company_id=(i % 10) + 1,
+                title=f'Lighthouse パフォーマンステスト求人{i + 1}',
+                description='Lighthouse CI用のテスト求人です。' * 10,
+                employment_type='full_time',
+                prefecture_id=13,
+                city_id=1,
+                station_name='テスト駅',
+                salary_min=300000 + (i * 10000),
+                salary_max=500000 + (i * 15000),
+                salary_description='月給',
+                work_hours='9:00-18:00',
+                occupation_id=1,
+                status='active',
+                is_featured=i % 5 == 0,
+                views_count=i * 100,
+                applications_count=i * 10,
+                created_at=datetime.now(),
+                updated_at=datetime.now()
+            )
+            db.merge(job)
+
+        # テスト用ユーザー
+        user = User(
+            user_id='lighthouse-test-user',
+            email='lighthouse@test.com',
+            hashed_password=hashlib.sha256('testpassword'.encode()).hexdigest(),
+            age_range='25-29',
+            gender='男性',
+            is_active=True,
+            created_at=datetime.now(),
+            updated_at=datetime.now()
+        )
+        db.merge(user)
+
+        db.commit()
+        db.close()
+        print('✅ Test data created for Lighthouse CI')
+        "
+
+    - name: Start Backend Server
+      run: |
+        cd src/backend
+        export DATABASE_URL=postgresql://test_user:test_password@localhost:5432/test_job_matching
+        python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 &
+        echo $! > backend.pid
+
+        # サーバー起動を待機
+        timeout 30 bash -c 'until curl -f http://localhost:8000/health; do sleep 1; done'
+        echo "✅ Backend server started on port 8000"
+
+    - name: Install Frontend Dependencies
+      run: |
+        cd src/frontend
+        npm ci
+
+    - name: Build Frontend Application
+      run: |
+        cd src/frontend
+        # バックエンドAPIのURLを設定
+        export NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+        npm run build
+
+    - name: Install Lighthouse CI
+      run: |
+        npm install -g @lhci/cli@0.12.x
+
+    - name: Run Lighthouse CI
+      run: |
+        cd src/frontend
+        export NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+
+        # Lighthouse CI実行
+        lhci autorun \
+          --config=../../lighthouserc.json \
+          --upload.target=temporary-public-storage
+
+    - name: Generate Performance Report
+      run: |
+        # Lighthouse CI結果を解析してレポート生成
+        python -c "
+        import json
+        import os
+        import glob
+        from datetime import datetime
+
+        # Lighthouse結果ファイルを検索
+        result_files = glob.glob('.lighthouseci/lhr-*.json')
+
+        if not result_files:
+            print('⚠️ No Lighthouse results found')
+            exit(0)
+
+        performance_data = []
+        accessibility_data = []
+        best_practices_data = []
+        seo_data = []
+
+        for file_path in result_files:
+            with open(file_path, 'r') as f:
+                lhr = json.load(f)
+
+                url = lhr.get('finalUrl', 'Unknown')
+                categories = lhr.get('categories', {})
+
+                performance_score = categories.get('performance', {}).get('score', 0) * 100
+                accessibility_score = categories.get('accessibility', {}).get('score', 0) * 100
+                best_practices_score = categories.get('best-practices', {}).get('score', 0) * 100
+                seo_score = categories.get('seo', {}).get('score', 0) * 100
+
+                performance_data.append({
+                    'url': url,
+                    'score': performance_score
+                })
+                accessibility_data.append({
+                    'url': url,
+                    'score': accessibility_score
+                })
+                best_practices_data.append({
+                    'url': url,
+                    'score': best_practices_score
+                })
+                seo_data.append({
+                    'url': url,
+                    'score': seo_score
+                })
+
+        # パフォーマンスレポート生成
+        report = {
+            'timestamp': datetime.now().isoformat(),
+            'lighthouse_ci_report': {
+                'summary': {
+                    'total_pages_tested': len(result_files),
+                    'average_performance': sum(p['score'] for p in performance_data) / len(performance_data) if performance_data else 0,
+                    'average_accessibility': sum(a['score'] for a in accessibility_data) / len(accessibility_data) if accessibility_data else 0,
+                    'average_best_practices': sum(b['score'] for b in best_practices_data) / len(best_practices_data) if best_practices_data else 0,
+                    'average_seo': sum(s['score'] for s in seo_data) / len(seo_data) if seo_data else 0
+                },
+                'detailed_results': {
+                    'performance': performance_data,
+                    'accessibility': accessibility_data,
+                    'best_practices': best_practices_data,
+                    'seo': seo_data
+                },
+                'quality_gates': {
+                    'performance_threshold': 80,
+                    'accessibility_threshold': 95,
+                    'best_practices_threshold': 90,
+                    'seo_threshold': 90
+                },
+                'recommendations': []
+            }
+        }
+
+        # 品質ゲートチェック
+        avg_perf = report['lighthouse_ci_report']['summary']['average_performance']
+        avg_a11y = report['lighthouse_ci_report']['summary']['average_accessibility']
+        avg_bp = report['lighthouse_ci_report']['summary']['average_best_practices']
+        avg_seo = report['lighthouse_ci_report']['summary']['average_seo']
+
+        if avg_perf < 80:
+            report['lighthouse_ci_report']['recommendations'].append('Performance optimization required')
+        if avg_a11y < 95:
+            report['lighthouse_ci_report']['recommendations'].append('Accessibility improvements needed')
+        if avg_bp < 90:
+            report['lighthouse_ci_report']['recommendations'].append('Best practices review required')
+        if avg_seo < 90:
+            report['lighthouse_ci_report']['recommendations'].append('SEO optimization needed')
+
+        with open('lighthouse_performance_report.json', 'w') as f:
+            json.dump(report, f, indent=2)
+
+        print('📊 Lighthouse CI performance report generated')
+        "
+
+    - name: Check Performance Thresholds
+      run: |
+        python -c "
+        import json
+        import sys
+
+        try:
+            with open('lighthouse_performance_report.json', 'r') as f:
+                report = json.load(f)
+
+            summary = report['lighthouse_ci_report']['summary']
+            gates = report['lighthouse_ci_report']['quality_gates']
+
+            print('📊 Lighthouse CI Results Summary:')
+            print(f'  Performance: {summary[\"average_performance\"]:.1f}/100')
+            print(f'  Accessibility: {summary[\"average_accessibility\"]:.1f}/100')
+            print(f'  Best Practices: {summary[\"average_best_practices\"]:.1f}/100')
+            print(f'  SEO: {summary[\"average_seo\"]:.1f}/100')
+
+            # 品質ゲートチェック
+            failures = []
+
+            if summary['average_performance'] < gates['performance_threshold']:
+                failures.append(f'Performance: {summary[\"average_performance\"]:.1f} < {gates[\"performance_threshold\"]}')
+
+            if summary['average_accessibility'] < gates['accessibility_threshold']:
+                failures.append(f'Accessibility: {summary[\"average_accessibility\"]:.1f} < {gates[\"accessibility_threshold\"]}')
+
+            if summary['average_best_practices'] < gates['best_practices_threshold']:
+                failures.append(f'Best Practices: {summary[\"average_best_practices\"]:.1f} < {gates[\"best_practices_threshold\"]}')
+
+            if summary['average_seo'] < gates['seo_threshold']:
+                failures.append(f'SEO: {summary[\"average_seo\"]:.1f} < {gates[\"seo_threshold\"]}')
+
+            if failures:
+                print('❌ Quality gate failures:')
+                for failure in failures:
+                    print(f'  - {failure}')
+                sys.exit(1)
+            else:
+                print('✅ All quality gates passed')
+
+        except Exception as e:
+            print(f'❌ Error checking performance thresholds: {e}')
+            sys.exit(1)
+        "
+
+    - name: Upload Lighthouse Results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: lighthouse-ci-results
+        path: |
+          .lighthouseci/
+          lighthouse_performance_report.json
+
+    - name: Performance Summary for PR
+      if: github.event_name == 'pull_request'
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const fs = require('fs');
+
+          try {
+            const reportData = fs.readFileSync('lighthouse_performance_report.json', 'utf8');
+            const report = JSON.parse(reportData);
+            const summary = report.lighthouse_ci_report.summary;
+
+            const comment = `
+            ## 🚀 Lighthouse CI Performance Report
+
+            ### 📊 Overall Scores
+            | Category | Score | Status |
+            |----------|--------|--------|
+            | 🏃 Performance | ${summary.average_performance.toFixed(1)}/100 | ${summary.average_performance >= 80 ? '✅' : '❌'} |
+            | ♿ Accessibility | ${summary.average_accessibility.toFixed(1)}/100 | ${summary.average_accessibility >= 95 ? '✅' : '❌'} |
+            | 🏆 Best Practices | ${summary.average_best_practices.toFixed(1)}/100 | ${summary.average_best_practices >= 90 ? '✅' : '❌'} |
+            | 🔍 SEO | ${summary.average_seo.toFixed(1)}/100 | ${summary.average_seo >= 90 ? '✅' : '❌'} |
+
+            **Pages Tested**: ${summary.total_pages_tested}
+
+            ### 📈 Recommendations
+            ${report.lighthouse_ci_report.recommendations.length > 0
+              ? report.lighthouse_ci_report.recommendations.map(rec => `- ${rec}`).join('\n')
+              : '✅ No immediate improvements needed'
+            }
+
+            _Report generated by Lighthouse CI at ${new Date().toISOString()}_
+            `;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+          } catch (error) {
+            console.log('Could not create performance comment:', error);
+          }
+
+    - name: Create GitHub Step Summary
+      if: always()
+      run: |
+        echo "## 🚀 Lighthouse CI Performance Results" >> $GITHUB_STEP_SUMMARY
+
+        if [ -f "lighthouse_performance_report.json" ]; then
+          python -c "
+          import json
+
+          with open('lighthouse_performance_report.json', 'r') as f:
+              report = json.load(f)
+
+          summary = report['lighthouse_ci_report']['summary']
+
+          print(f'### 📊 Performance Metrics')
+          print(f'')
+          print(f'| Metric | Score | Target | Status |')
+          print(f'|--------|-------|--------|--------|')
+          print(f'| Performance | {summary[\"average_performance\"]:.1f}/100 | ≥80 | {\"✅\" if summary[\"average_performance\"] >= 80 else \"❌\"} |')
+          print(f'| Accessibility | {summary[\"average_accessibility\"]:.1f}/100 | ≥95 | {\"✅\" if summary[\"average_accessibility\"] >= 95 else \"❌\"} |')
+          print(f'| Best Practices | {summary[\"average_best_practices\"]:.1f}/100 | ≥90 | {\"✅\" if summary[\"average_best_practices\"] >= 90 else \"❌\"} |')
+          print(f'| SEO | {summary[\"average_seo\"]:.1f}/100 | ≥90 | {\"✅\" if summary[\"average_seo\"] >= 90 else \"❌\"} |')
+          print(f'')
+          print(f'**Pages Tested**: {summary[\"total_pages_tested\"]}')
+
+          if report['lighthouse_ci_report']['recommendations']:
+              print(f'')
+              print(f'### 🔧 Recommendations')
+              for rec in report['lighthouse_ci_report']['recommendations']:
+                  print(f'- {rec}')
+          " >> $GITHUB_STEP_SUMMARY
+        else
+          echo "⚠️ Performance report not available" >> $GITHUB_STEP_SUMMARY
+        fi
+
+    - name: Cleanup
+      if: always()
+      run: |
+        # バックエンドサーバーを停止
+        if [ -f "backend.pid" ]; then
+          kill $(cat backend.pid) || true
+        fi
+        pkill -f "uvicorn app.main:app" || true

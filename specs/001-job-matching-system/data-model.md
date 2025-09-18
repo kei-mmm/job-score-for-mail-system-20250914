@@ -1,309 +1,454 @@
 # データモデル定義: バイト求人マッチングシステム
 
-**作成日**: 2025-09-15  
-**更新日**: 2025-09-16（v5.1仕様書準拠）  
-**データベース**: Supabase (PostgreSQL 15)  
-**スキーマバージョン**: 1.1.0
+**作成日**: 2025-09-15
+**更新日**: 2025-09-17（ERダイアグラム v2.0準拠）
+**データベース**: Supabase (PostgreSQL 15)
+**スキーマバージョン**: 2.0.0
 
 ## 1. エンティティ関係図（ER図）概要
 
-```mermaid
-erDiagram
-    users ||--o{ user_actions : "performs"
-    users ||--o{ user_profiles : "has"
-    users ||--o{ user_job_mapping : "matches"
-    jobs ||--o{ job_enrichment : "has"
-    jobs ||--o{ user_job_mapping : "recommended"
-    user_job_mapping ||--o{ daily_job_picks : "selected"
-    daily_job_picks ||--o{ daily_email_queue : "generates"
-    
-    jobs }o--|| prefecture_master : "located_in"
-    jobs }o--|| city_master : "located_in"
-    jobs }o--|| occupation_master : "categorized_as"
-    jobs }o--|| employment_type_master : "has_type"
-```
+ERダイアグラム `20250904_er_complete_v2.0.mmd` に完全準拠した設計
 
-## 2. コアエンティティ
+## 2. コアエンティティ（ERダイアグラム準拠）
 
-### 2.1 jobs（求人情報）
-**説明**: 10万件の求人マスターデータ（100+フィールド）
+### 2.1 jobs（求人マスターデータ）
+**説明**: 10万件の求人マスターデータ（200+フィールド）
 
 ```sql
 CREATE TABLE jobs (
     job_id BIGINT PRIMARY KEY,
-    endcl_cd VARCHAR(20) NOT NULL,  -- エンドクライアントコード（企業識別）
-    company_name VARCHAR(255) NOT NULL,
-    application_name TEXT NOT NULL,  -- 求人タイトル
-    
+    import_from VARCHAR(50),
+    client_cd VARCHAR(20),
+    endcl_cd VARCHAR(20),
+    application_cd VARCHAR(50),
+    application_name TEXT,
+    simple_application_name TEXT,
+    company_name VARCHAR(255),
+    company_kana VARCHAR(255),
+
+    -- 職種分類（3段階）
+    occupation_cd1 INTEGER,
+    occupation_cd2 INTEGER,
+    occupation_cd3 INTEGER,
+
+    -- 仕事内容
+    job_contents TEXT,
+    job_contents_detail TEXT,
+
+    -- 給与情報
+    salary TEXT,
+    salary_type_cd INTEGER REFERENCES salary_type_master(salary_type_cd),
+    min_salary INTEGER,
+    max_salary INTEGER,
+
+    -- 年齢条件
+    age VARCHAR(100),
+    max_age_cd INTEGER,
+    min_age_cd INTEGER,
+    max_age INTEGER,
+    min_age INTEGER,
+
     -- 場所情報
-    pref_cd CHAR(2) REFERENCES prefecture_master(code),
-    city_cd VARCHAR(5) REFERENCES city_master(code),
+    area TEXT,
+    area_address TEXT,
+    pref_cd INTEGER REFERENCES prefecture_master(pref_cd),
+    city_cd INTEGER REFERENCES city_master(city_cd),
+
+    -- 勤務時間
+    hours TEXT,
+    hours_range TEXT,
+
+    -- 交通アクセス
+    area_eki TEXT,
+    ensen_block_cd INTEGER,
+    route_cd INTEGER,
+    station_cd INTEGER,
+    traffic TEXT,
+    route_name VARCHAR(100),
+    line_name VARCHAR(100),
+    station_prefecture VARCHAR(20),
+    station_name VARCHAR(100),
     station_name_eki VARCHAR(100),
-    address VARCHAR(500),
+    station_lon DECIMAL(11, 8),
+    station_lat DECIMAL(10, 8),
+
+    -- 雇用形態
+    employment_type VARCHAR(50),
+    employment_type_cd INTEGER REFERENCES employment_type_master(employment_type_cd),
+    employment_term_cd INTEGER,
+
+    -- 企業情報
+    business TEXT,
+    welfare TEXT,
+    endcl_name VARCHAR(255),
+
+    -- 応募条件
+    requirement TEXT,
+    requirement_way VARCHAR(100),
+
+    -- URL・リンク
+    url TEXT,
+    transfer_url TEXT,
+
+    -- 期間
+    start_at TIMESTAMPTZ,
+    end_at TIMESTAMPTZ,
+
+    -- 位置情報
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
-    
-    -- 給与情報
-    salary_type VARCHAR(20) CHECK (salary_type IN ('hourly', 'daily', 'monthly')),
-    min_salary INTEGER,  -- v5.1仕様書準拠
-    max_salary INTEGER,  -- v5.1仕様書準拠
-    fee INTEGER CHECK (fee >= 0 AND fee <= 5000),  -- 応募促進費用（0-5000円）
-    
-    -- 勤務条件
-    hours TEXT,  -- 勤務時間（HTML含む可能性）
-    work_days VARCHAR(200),
-    shift_flexibility VARCHAR(100),
-    
-    -- カテゴリ
-    occupation_cd1 INTEGER,  -- 大分類
-    occupation_cd2 INTEGER,  -- 中分類
-    employment_type_cd INTEGER,  -- 雇用形態
-    
-    -- 特徴
-    feature_codes TEXT,  -- カンマ区切りのfeatureコード
-    -- 派生フラグ（feature_codesから生成）
-    has_daily_payment BOOLEAN DEFAULT FALSE,
-    has_weekly_payment BOOLEAN DEFAULT FALSE,
-    has_no_experience BOOLEAN DEFAULT FALSE,
-    has_student_welcome BOOLEAN DEFAULT FALSE,
-    has_remote_work BOOLEAN DEFAULT FALSE,
-    has_transportation BOOLEAN DEFAULT FALSE,
-    
-    -- メタデータ
+    is_correct_coordinate BOOLEAN,
+
+    -- フラグ
+    inexperience_flg BOOLEAN,
+    not_all_requirement_flg BOOLEAN,
+    requirement_flg BOOLEAN,
+    mapping_hide BOOLEAN,
+    disp_flg BOOLEAN,
+    mod_flg BOOLEAN,
+    link_indeed_flg BOOLEAN,
+    del_flg BOOLEAN,
+    is_delivery BOOLEAN,
+
+    -- スコア・評価
+    score INTEGER,
+    score_factor TEXT,
+
+    -- 職種・特徴
+    occupation_text VARCHAR(200),
+    occupation_original VARCHAR(200),
+    feature_codes TEXT,
+    special_edition_cd VARCHAR(100),
+    hidden_word TEXT,
+    free_search_word TEXT,
+
+    -- 画像情報（5つまで）
+    image1_file VARCHAR(255),
+    image1_caption TEXT,
+    image1_category_cd INTEGER,
+    image2_file VARCHAR(255),
+    image2_caption TEXT,
+    image2_category_cd INTEGER,
+    image3_file VARCHAR(255),
+    image3_caption TEXT,
+    image3_category_cd INTEGER,
+    image4_file VARCHAR(255),
+    image4_caption TEXT,
+    image4_category_cd INTEGER,
+    image5_file VARCHAR(255),
+    image5_caption TEXT,
+    image5_category_cd INTEGER,
+
+    -- 連絡先情報
+    contact_name VARCHAR(100),
+    contact_zip_code VARCHAR(10),
+    contact_address TEXT,
+    contact_tel VARCHAR(20),
+    contact_fax VARCHAR(20),
+    contact_email VARCHAR(100),
+    contacta_other TEXT,
+
+    -- 自由項目（10個）
+    free1_title VARCHAR(100),
+    free1_contents TEXT,
+    free2_title VARCHAR(100),
+    free2_contents TEXT,
+    free3_title VARCHAR(100),
+    free3_contents TEXT,
+    free4_title VARCHAR(100),
+    free4_contents TEXT,
+    free5_title VARCHAR(100),
+    free5_contents TEXT,
+    free6_title VARCHAR(100),
+    free6_contents TEXT,
+    free7_title VARCHAR(100),
+    free7_contents TEXT,
+    free8_title VARCHAR(100),
+    free8_contents TEXT,
+    free9_title VARCHAR(100),
+    free9_contents TEXT,
+    free10_title VARCHAR(100),
+    free10_contents TEXT,
+
+    -- その他
+    iwaikin INTEGER,
+    fee INTEGER,
+    work_code VARCHAR(50),
+    reserve1 VARCHAR(100),
+    reserve2 VARCHAR(100),
+    reserve3 VARCHAR(100),
+    reserve4 VARCHAR(100),
+    reserve5 VARCHAR(100),
+
+    -- タイムスタンプ
+    reg_date TIMESTAMPTZ,
+    mod_date TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    is_active BOOLEAN DEFAULT TRUE,
-    posting_date TIMESTAMPTZ,
-    end_at TIMESTAMPTZ,  -- v5.1仕様書準拠（expiry_dateから変更）
-    
-    -- SEO関連
-    search_keywords TEXT[],
-    description TEXT,
-    benefits TEXT,
-    
-    INDEX idx_jobs_location (pref_cd, city_cd, posting_date),
-    INDEX idx_jobs_category (occupation_cd1, employment_type_cd),
-    INDEX idx_jobs_active_date (is_active, posting_date),
-    INDEX idx_jobs_endcl (endcl_cd, posting_date)
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
-### 2.2 users（ユーザー情報）
+### 2.2 jobs_match_raw（求人マッチング用データ）
+**説明**: マッチング処理用の軽量化された求人データ
+
+```sql
+CREATE TABLE jobs_match_raw (
+    job_id BIGINT PRIMARY KEY REFERENCES jobs(job_id),
+    client_cd VARCHAR(20),
+    endcl_cd VARCHAR(20),
+    occupation_cd1 INTEGER,
+    occupation_cd2 INTEGER,
+    occupation_cd3 INTEGER,
+    salary_type_cd INTEGER,
+    min_salary INTEGER,
+    max_salary INTEGER,
+    pref_cd INTEGER,
+    city_cd INTEGER,
+    station_cd INTEGER,
+    employment_type_cd INTEGER,
+    end_at TIMESTAMPTZ,
+    score INTEGER,
+    fee INTEGER,
+    is_delivery BOOLEAN,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### 2.3 jobs_contents_raw（求人表示用データ）
+**説明**: メール・画面表示用の求人情報
+
+```sql
+CREATE TABLE jobs_contents_raw (
+    job_id BIGINT PRIMARY KEY REFERENCES jobs(job_id),
+    application_name TEXT,
+    company_name VARCHAR(255),
+    salary TEXT,
+    hours TEXT,
+    endcl_name VARCHAR(255)
+);
+```
+
+### 2.4 users（ユーザー情報）
 **説明**: 1万人のユーザーマスターデータ
 
 ```sql
 CREATE TABLE users (
-    user_id INTEGER PRIMARY KEY,
+    user_id UUID PRIMARY KEY,
     email VARCHAR(255) UNIQUE NOT NULL,
-    
-    -- 基本情報
-    age_group VARCHAR(20), -- '10代', '20代前半', '20代後半', etc.
+    age_range VARCHAR(20),
     gender VARCHAR(10),
-    
-    -- 居住地
-    pref_cd CHAR(2) REFERENCES prefecture_master(code),
-    city_cd VARCHAR(5) REFERENCES city_master(code),
-    
-    -- 希望条件
-    preferred_work_style VARCHAR(50)[],
-    preferred_categories VARCHAR(4)[],
-    preferred_salary_min INTEGER,
-    
-    -- ステータス
-    registration_date DATE,
-    last_login_date TIMESTAMPTZ,
     is_active BOOLEAN DEFAULT TRUE,
-    email_subscription BOOLEAN DEFAULT TRUE,
-    
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    
-    INDEX idx_users_location (pref_cd, city_cd),
-    INDEX idx_users_active (is_active, email_subscription)
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
-### 2.3 user_actions（ユーザー行動履歴）
+### 2.5 user_actions（ユーザー行動履歴）
 **説明**: 応募、クリック、メール開封などの行動ログ
 
 ```sql
 CREATE TABLE user_actions (
-    action_id SERIAL PRIMARY KEY,
-    user_id INTEGER REFERENCES users(user_id),
-    job_id INTEGER REFERENCES jobs(job_id),
-    
-    action_type VARCHAR(50) NOT NULL, -- 'application', 'click', 'email_open', 'favorite'
-    action_timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    
-    -- コンテキスト情報
-    source VARCHAR(50), -- 'email', 'web', 'app'
-    session_id VARCHAR(100),
-    device_type VARCHAR(20),
-    
-    -- 追加データ
-    action_metadata JSONB,
-    
-    INDEX idx_actions_user (user_id, action_timestamp),
-    INDEX idx_actions_job (job_id, action_type),
-    INDEX idx_actions_timestamp (action_timestamp)
+    action_id UUID PRIMARY KEY,
+    user_id UUID REFERENCES users(user_id),
+    job_id BIGINT REFERENCES jobs(job_id),
+    action_type VARCHAR(50) NOT NULL,
+    source_queue_id UUID REFERENCES daily_email_queue(queue_id),
+    source_type VARCHAR(50),
+    source_metadata JSONB,
+
+    -- 求人情報のスナップショット
+    pref_cd INTEGER,
+    city_cd INTEGER,
+    occupation_cd1 INTEGER,
+    occupation_cd2 INTEGER,
+    occupation_cd3 INTEGER,
+    jobtype_detail INTEGER,
+    employment_type_cd INTEGER,
+    salary_type_cd INTEGER,
+    min_salary INTEGER,
+    max_salary INTEGER,
+    station_cd INTEGER,
+    feature_codes TEXT,
+    endcl_cd VARCHAR(20),
+    fee INTEGER,
+
+    action_date TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    context JSONB
 );
 ```
 
-### 2.4 user_profiles（ユーザープロファイル）
-**説明**: 応募傾向から生成される集計プロファイル
+### 2.6 user_profiles（ユーザープロファイル）
+**説明**: user_actionsから集計生成される行動プロファイル
 
 ```sql
 CREATE TABLE user_profiles (
-    profile_id SERIAL PRIMARY KEY,
-    user_id INTEGER UNIQUE REFERENCES users(user_id),
-    
-    -- 応募傾向スコア
-    preference_scores JSONB, -- {"hourly_work": 0.8, "remote": 0.6, ...}
-    
-    -- カテゴリ別関心度
-    category_interests JSONB, -- {"100": 0.9, "200": 0.3, ...}
-    
-    -- 地域選好
-    location_preference_radius INTEGER DEFAULT 10, -- km
-    preferred_areas VARCHAR(5)[], -- city_codes
-    
-    -- 行動パターン
-    avg_salary_preference INTEGER,
-    application_count INTEGER DEFAULT 0,
-    click_count INTEGER DEFAULT 0,
-    last_application_date DATE,
-    
-    -- 協調フィルタリング用
-    latent_factors FLOAT[], -- 50次元のベクトル
-    
-    profile_updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    
-    INDEX idx_profiles_user (user_id),
-    INDEX idx_profiles_updated (profile_updated_at)
+    user_id UUID PRIMARY KEY REFERENCES users(user_id),
+
+    -- 応募データの集計（カウント形式）
+    applied_pref_cds TEXT,
+    applied_city_cds TEXT,
+    applied_occupation_cd1s TEXT,
+    applied_occupation_cd2s TEXT,
+    applied_occupation_cd3s TEXT,
+    applied_jobtype_details TEXT,
+    applied_employment_type_cds TEXT,
+    applied_salary_type_cds TEXT,
+    applied_salary_stats JSONB,
+    applied_station_cds TEXT,
+    applied_feature_codes TEXT,
+    applied_endcl_cds TEXT,
+
+    -- 統計データ
+    total_applications INTEGER DEFAULT 0,
+    avg_applied_score DECIMAL(10, 2),
+    avg_applied_fee DECIMAL(10, 2),
+
+    -- タイムスタンプ
+    first_application_at TIMESTAMPTZ,
+    last_application_at TIMESTAMPTZ,
+    profile_updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
 ## 3. 処理系エンティティ
 
-### 3.1 job_enrichment（求人拡張情報）
-**説明**: スコアリング結果とカテゴリ分類
+### 3.1 semrush_keywords（SEOキーワードマスター）
+```sql
+CREATE TABLE semrush_keywords (
+    keyword_id SERIAL PRIMARY KEY,
+    keyword TEXT UNIQUE NOT NULL,
+    intent TEXT,
+    volume INTEGER,
+    keyword_difficulty DECIMAL(5, 2),
+    cpc_usd DECIMAL(10, 2),
+    serp_features TEXT,
+    potential_traffic INTEGER,
+    personal_keyword_difficulty INTEGER,
+    positions TEXT,
+    imported_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+```
 
+### 3.2 keyword_scoring（キーワードスコアリング）
+```sql
+CREATE TABLE keyword_scoring (
+    scoring_id SERIAL PRIMARY KEY,
+    keyword_id INTEGER REFERENCES semrush_keywords(keyword_id),
+    processed_keyword TEXT,
+    expanded_keywords TEXT[],
+    base_score INTEGER,
+    weight_factor DECIMAL(5, 2),
+    scoring_rules JSONB,
+    llm_analysis TEXT,
+    processed_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### 3.3 job_enrichment（求人拡張情報）
 ```sql
 CREATE TABLE job_enrichment (
-    enrichment_id SERIAL PRIMARY KEY,
-    job_id INTEGER UNIQUE REFERENCES jobs(job_id),
-    
-    -- スコア（0-100）
-    basic_score FLOAT, -- 時給、アクセス、福利厚生、人気度
-    seo_score FLOAT, -- SEOキーワードマッチング
-    personalized_score_base FLOAT, -- ベースライン人気度
-    
-    -- カテゴリ分類（複数可）
-    needs_categories VARCHAR(30)[], -- ['日払い', '高時給', 'シフト自由', ...]
-    occupation_categories VARCHAR(4)[], -- ['100', '200', ...]
-    
-    -- 集計データ
-    application_count INTEGER DEFAULT 0,
-    click_count INTEGER DEFAULT 0,
-    conversion_rate FLOAT,
-    
-    -- キーワード分析
-    extracted_keywords TEXT[],
-    semrush_keyword_matches TEXT[],
-    
-    calculated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    
-    INDEX idx_enrichment_job (job_id),
-    INDEX idx_enrichment_scores (basic_score, seo_score)
+    job_id BIGINT PRIMARY KEY REFERENCES jobs(job_id),
+    score INTEGER,
+    keyword_matches JSONB,
+    needs_categories TEXT[],
+    occupation_category VARCHAR(10),
+    jobtype_detail INTEGER,
+    score_details JSONB,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
-### 3.2 user_job_mapping（マッチング結果）
-**説明**: 日次40万件のマッチング結果
-
+### 3.4 user_job_mapping（ユーザー求人マッピング）
 ```sql
 CREATE TABLE user_job_mapping (
-    mapping_id SERIAL PRIMARY KEY,
-    user_id INTEGER REFERENCES users(user_id),
-    job_id INTEGER REFERENCES jobs(job_id),
-    
-    -- マッチングスコア
-    match_score FLOAT NOT NULL,
-    score_components JSONB, -- {"basic": 70, "seo": 20, "personal": 85}
-    
-    -- マッチング理由
-    match_reasons VARCHAR(100)[], -- ['地域が近い', '希望給与に合致', ...]
-    
-    -- メタデータ
-    batch_date DATE NOT NULL,
-    rank_in_batch INTEGER, -- そのユーザーの中での順位
-    
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    
-    UNIQUE(user_id, job_id, batch_date),
-    INDEX idx_mapping_user_date (user_id, batch_date, rank_in_batch),
-    INDEX idx_mapping_score (batch_date, match_score DESC)
+    mapping_id UUID PRIMARY KEY,
+    user_id UUID REFERENCES users(user_id),
+    job_id BIGINT REFERENCES jobs(job_id),
+    mapping_date DATE,
+    personalized_score INTEGER,
+    rank_in_user INTEGER,
+    is_selected BOOLEAN,
+    pick_id UUID REFERENCES daily_job_picks(pick_id),
+    selection_reason VARCHAR(100),
+    match_details JSONB,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
-### 3.3 daily_job_picks（日次選定求人）
-**説明**: 各ユーザー40件の厳選求人
+### 3.5 needs_category_master（ニーズカテゴリマスター）
+```sql
+CREATE TABLE needs_category_master (
+    category_id SERIAL PRIMARY KEY,
+    category_name VARCHAR(100) UNIQUE NOT NULL,
+    matching_type VARCHAR(50),
+    matching_value TEXT,
+    priority INTEGER,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+```
 
+### 3.6 daily_job_picks（日次求人選定）
 ```sql
 CREATE TABLE daily_job_picks (
-    pick_id SERIAL PRIMARY KEY,
-    user_id INTEGER REFERENCES users(user_id),
-    job_id INTEGER REFERENCES jobs(job_id),
-    
-    -- セクション分類
-    section VARCHAR(30) NOT NULL, -- 'top5', 'regional', 'nearby', 'benefits', 'new'
-    section_rank INTEGER NOT NULL, -- セクション内順位
-    
-    -- 表示用データ
-    display_title VARCHAR(500),
-    display_description TEXT,
-    highlight_points VARCHAR(200)[],
-    
-    -- メタデータ
-    pick_date DATE NOT NULL,
-    mapping_id INTEGER REFERENCES user_job_mapping(mapping_id),
-    
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    
-    UNIQUE(user_id, job_id, pick_date),
-    INDEX idx_picks_user_date (user_id, pick_date, section, section_rank)
+    pick_id UUID PRIMARY KEY,
+    job_id BIGINT REFERENCES jobs(job_id),
+    pick_date DATE,
+    client_cd VARCHAR(20),
+    endcl_cd VARCHAR(20),
+    application_name TEXT,
+    company_name VARCHAR(255),
+    salary TEXT,
+    hours TEXT,
+    pref_cd INTEGER,
+    city_cd INTEGER,
+    station_cd INTEGER,
+    end_at TIMESTAMPTZ,
+    needs_category VARCHAR(100),
+    occupation_category VARCHAR(10),
+    jobtype_detail INTEGER,
+    keyword_id INTEGER REFERENCES semrush_keywords(keyword_id),
+    job_score INTEGER,
+
+    -- メール生成フィールド
+    email_title TEXT,
+    email_main_points TEXT,
+    email_special_benefit TEXT,
+    email_url TEXT,
+    email_metadata JSONB,
+
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE(job_id, pick_date)
 );
 ```
 
-### 3.4 daily_email_queue（メール配信キュー）
-**説明**: 生成されたメールコンテンツ
-
+### 3.7 daily_email_queue（メール配信キュー）
 ```sql
 CREATE TABLE daily_email_queue (
-    queue_id SERIAL PRIMARY KEY,
-    user_id INTEGER REFERENCES users(user_id),
-    
-    -- メール内容
-    subject VARCHAR(500) NOT NULL,
-    html_content TEXT NOT NULL,
-    text_content TEXT,
-    
-    -- 配信情報
-    scheduled_date DATE NOT NULL,
-    scheduled_time TIME DEFAULT '06:00:00',
-    
-    -- ステータス
-    status VARCHAR(20) DEFAULT 'pending', -- 'pending', 'sent', 'failed', 'cancelled'
-    sent_at TIMESTAMP,
-    error_message TEXT,
-    
-    -- トラッキング
-    email_tracking_id VARCHAR(100),
-    
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    
-    UNIQUE(user_id, scheduled_date),
-    INDEX idx_queue_status_date (status, scheduled_date, scheduled_time)
+    queue_id UUID PRIMARY KEY,
+    user_id UUID REFERENCES users(user_id),
+    delivery_date DATE,
+    user_name VARCHAR(100),
+    user_location VARCHAR(200),
+    email_subject TEXT,
+    email_catchphrase TEXT,
+    email_intro TEXT,
+    top5_jobs JSONB,
+    area_top10_jobs JSONB,
+    local_top10_jobs JSONB,
+    special_jobs JSONB,
+    total_job_count INTEGER,
+    mypage_url TEXT,
+    unsubscribe_url TEXT,
+    delivery_status VARCHAR(20) DEFAULT 'pending',
+    scheduled_at TIMESTAMPTZ,
+    sent_at TIMESTAMPTZ,
+    delivery_metadata JSONB,
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE(user_id, delivery_date)
 );
 ```
 
@@ -312,122 +457,133 @@ CREATE TABLE daily_email_queue (
 ### 4.1 prefecture_master（都道府県マスター）
 ```sql
 CREATE TABLE prefecture_master (
-    code CHAR(2) PRIMARY KEY,
+    pref_cd INTEGER PRIMARY KEY,
+    url_segment VARCHAR(50),
     name VARCHAR(10) NOT NULL,
     region VARCHAR(20),
-    sort_order INTEGER
+    category_id INTEGER
 );
 ```
 
 ### 4.2 city_master（市区町村マスター）
 ```sql
 CREATE TABLE city_master (
-    code VARCHAR(5) PRIMARY KEY,
-    pref_cd CHAR(2) REFERENCES prefecture_master(code),
+    city_cd INTEGER PRIMARY KEY,
+    pref_cd INTEGER REFERENCES prefecture_master(pref_cd),
+    pref_name VARCHAR(10),
     name VARCHAR(50) NOT NULL,
+    name_with_gun VARCHAR(50),
+    kana VARCHAR(100),
     latitude DECIMAL(10, 8),
     longitude DECIMAL(11, 8),
-    
-    INDEX idx_cities_prefecture (pref_cd)
+    is_conflicted_name BOOLEAN,
+    is_special_city BOOLEAN,
+    is_special_city_top BOOLEAN,
+    special_city_top_city_cd INTEGER
 );
 ```
 
-### 4.3 occupation_master（職種マスター）
+### 4.3 adjacent_cities（隣接市区町村）
+```sql
+CREATE TABLE adjacent_cities (
+    city_cd INTEGER REFERENCES city_master(city_cd),
+    adjacent_city_cd INTEGER REFERENCES city_master(city_cd),
+    distance_km DECIMAL(5, 2),
+    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (city_cd, adjacent_city_cd)
+);
+```
+
+### 4.4 occupation_master（職種マスター）
 ```sql
 CREATE TABLE occupation_master (
-    code INTEGER PRIMARY KEY,
-    name VARCHAR(100) NOT NULL,
-    major_category_code INTEGER,
-    minor_category_code INTEGER,
-    description TEXT
+    occupation_cd1 INTEGER,
+    occupation_cd2 INTEGER,
+    occupation_cd3 INTEGER,
+    occupation_name VARCHAR(100) NOT NULL,
+    jobtype_detail INTEGER,
+    jobtype_detail_name VARCHAR(100),
+
+    PRIMARY KEY (occupation_cd1, occupation_cd2, occupation_cd3)
 );
 ```
 
-### 4.4 employment_type_master（雇用形態マスター）
+### 4.5 employment_type_master（雇用形態マスター）
 ```sql
 CREATE TABLE employment_type_master (
-    code INTEGER PRIMARY KEY,
-    name VARCHAR(50) NOT NULL,
-    description TEXT
+    employment_type_cd INTEGER PRIMARY KEY,
+    group_cd VARCHAR(20),
+    json_ld_type VARCHAR(50),
+    name VARCHAR(50) NOT NULL
 );
 ```
 
-### 4.5 feature_master（特徴マスター）
+### 4.6 salary_type_master（給与タイプマスター）
+```sql
+CREATE TABLE salary_type_master (
+    salary_type_cd INTEGER PRIMARY KEY,
+    json_ld_type VARCHAR(50),
+    name VARCHAR(50) NOT NULL
+);
+```
+
+### 4.7 feature_master（特徴マスター）
 ```sql
 CREATE TABLE feature_master (
-    feature_code VARCHAR(3) PRIMARY KEY,
-    feature_name VARCHAR(100) NOT NULL,
-    category VARCHAR(50),
-    display_priority INTEGER
+    feature_cd INTEGER PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    group_name VARCHAR(100),
+    is_enabled BOOLEAN DEFAULT TRUE,
+    match_keywords TEXT,
+    ng_keywords TEXT
 );
 ```
 
-### 4.6 semrush_keywords（SEOキーワードマスター）
+## 5. インデックス設計
+
 ```sql
-CREATE TABLE semrush_keywords (
-    keyword_id SERIAL PRIMARY KEY,
-    keyword VARCHAR(100) NOT NULL,
-    search_volume INTEGER,
-    difficulty FLOAT,
-    cpc DECIMAL(10, 2),
-    category VARCHAR(50),
-    
-    INDEX idx_keywords_volume (search_volume DESC)
-);
+-- jobs関連
+CREATE INDEX idx_jobs_location ON jobs(pref_cd, city_cd, is_delivery);
+CREATE INDEX idx_jobs_category ON jobs(occupation_cd1, occupation_cd2, employment_type_cd);
+CREATE INDEX idx_jobs_endcl ON jobs(endcl_cd, end_at);
+CREATE INDEX idx_jobs_active ON jobs(is_delivery, end_at);
+
+-- user_actions関連
+CREATE INDEX idx_user_actions_user ON user_actions(user_id, action_date);
+CREATE INDEX idx_user_actions_job ON user_actions(job_id, action_type);
+
+-- user_job_mapping関連
+CREATE INDEX idx_mapping_user_date ON user_job_mapping(user_id, mapping_date, rank_in_user);
+CREATE INDEX idx_mapping_score ON user_job_mapping(mapping_date, personalized_score DESC);
+
+-- daily_email_queue関連
+CREATE INDEX idx_email_queue_status ON daily_email_queue(delivery_status, scheduled_at);
 ```
 
-## 5. バリデーションルール
+## 6. 主要制約とルール
 
-### 5.1 データ整合性
-- 各ユーザーの daily_job_picks は必ず40件
-- user_job_mapping のスコアは 0-100 の範囲
-- job_enrichment のスコアは job が active の場合のみ計算
+### 6.1 データ整合性
+- 各ユーザーの daily_job_picks は日次で40件
+- user_job_mapping のスコアは 0-200000 の範囲
+- job_enrichment は jobs.is_delivery=true の場合のみ存在
 
-### 5.2 ビジネスルール
+### 6.2 ビジネスルール
 - 同じ求人を同じユーザーに連続3日以上推薦しない
-- 期限切れ求人（expiry_date < today）は除外
+- 期限切れ求人（end_at < today）は除外
 - 非アクティブユーザーには配信しない
+- 2週間以内に応募した企業（endcl_cd）は推薦から除外
 
-### 5.3 状態遷移
-```
-jobs: draft → active → expired/inactive
-users: registered → active → inactive
-daily_email_queue: pending → sent/failed → archived
-```
+### 6.3 パフォーマンス要件
+- jobs_match_raw: マッチング処理用の軽量テーブル
+- jobs_contents_raw: 表示用の軽量テーブル
+- 日次バッチ: 40万件のマッチング処理を2時間以内で完了
 
-## 6. インデックス戦略
-
-### 6.1 高頻度クエリ用インデックス
-- 地域検索: (pref_cd, city_cd, is_active)
-- カテゴリ検索: (occupation_cd1, occupation_cd2, is_active)
-- ユーザーマッチング: (user_id, batch_date)
-
-### 6.2 集計用インデックス
-- 日次バッチ: (batch_date, status)
-- スコアランキング: (basic_score DESC, seo_score DESC)
-
-## 7. パーティショニング戦略
-
-### 7.1 時系列パーティション
-- user_actions: 月単位パーティション
-- user_job_mapping: 週単位パーティション
-- daily_email_queue: 日単位パーティション
-
-### 7.2 保持期間
+## 7. データ保持期間
 - user_actions: 6ヶ月
 - user_job_mapping: 1ヶ月
 - daily_email_queue: 7日
+- daily_job_picks: 30日
 
-## 8. マイグレーション計画
-
-### 初期セットアップ
-1. マスターデータテーブル作成
-2. コアエンティティテーブル作成
-3. 処理系テーブル作成
-4. インデックス作成
-5. 初期データ投入
-
-### バージョン管理
-- Supabase Migration機能を使用
-- 各変更はマイグレーションファイルで管理
-- ロールバック可能な設計
+このデータモデルは ERダイアグラム `20250904_er_complete_v2.0.mmd` に完全準拠しており、
+実装時はこの構造に従って開発を進めてください。

@@ -1,0 +1,372 @@
+name: Test Coverage Analysis
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # カバレッジ分析を毎日実行
+    - cron: '0 6 * * *'
+
+env:
+  PYTHON_VERSION: '3.11'
+  DATABASE_URL: postgresql://test_user:test_password@localhost:5432/test_job_matching
+
+jobs:
+  test-coverage:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_USER: test_user
+          POSTGRES_DB: test_job_matching
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+        cache: 'pip'
+
+    - name: Install dependencies
+      run: |
+        cd src/backend
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install -r requirements-test.txt
+
+    - name: Set up test database
+      run: |
+        cd src/backend
+        python -c "
+        from app.core.database import engine, Base
+        from app.models import *
+        Base.metadata.create_all(bind=engine)
+        print('✅ Database setup completed')
+        "
+
+    - name: Run tests with coverage
+      run: |
+        cd src/backend
+        python -m pytest \
+          --cov=app \
+          --cov-report=term-missing \
+          --cov-report=xml:coverage.xml \
+          --cov-report=html:htmlcov \
+          --cov-report=json:coverage.json \
+          --cov-branch \
+          --cov-fail-under=0 \
+          --junitxml=test-results.xml \
+          -v
+
+    - name: Analyze coverage
+      run: |
+        cd src/backend
+        python scripts/coverage_analysis.py \
+          --coverage-file coverage.json \
+          --output coverage_analysis_report.json \
+          --junit \
+          --badge
+
+    - name: Upload coverage to Codecov
+      uses: codecov/codecov-action@v3
+      with:
+        file: src/backend/coverage.xml
+        flags: backend
+        name: backend-coverage
+        fail_ci_if_error: false
+
+    - name: Check coverage thresholds
+      run: |
+        cd src/backend
+        python -c "
+        import json
+        import sys
+
+        with open('coverage_analysis_report.json', 'r') as f:
+            report = json.load(f)
+
+        overall = report['overall_coverage']
+        quality_gates = report['quality_gates']
+
+        line_coverage = overall.get('line_coverage', 0)
+        branch_coverage = overall.get('branch_coverage', 0)
+        status = quality_gates['status']
+
+        print(f'📊 Coverage Analysis Results:')
+        print(f'  Line Coverage: {line_coverage:.1f}%')
+        print(f'  Branch Coverage: {branch_coverage:.1f}%')
+        print(f'  Quality Gate Status: {status}')
+
+        if status == 'FAILED':
+            print('❌ Coverage thresholds not met')
+            sys.exit(1)
+        elif status == 'WARNING':
+            print('⚠️ Coverage thresholds warning')
+        else:
+            print('✅ Coverage thresholds passed')
+        "
+
+    - name: Generate coverage trends
+      run: |
+        cd src/backend
+        python -c "
+        import json
+        import os
+        from datetime import datetime
+
+        # 現在のカバレッジデータ
+        with open('coverage_analysis_report.json', 'r') as f:
+            current_report = json.load(f)
+
+        overall = current_report['overall_coverage']
+
+        # トレンドデータ構造
+        trend_entry = {
+            'timestamp': datetime.now().isoformat(),
+            'commit': '${{ github.sha }}',
+            'branch': '${{ github.ref_name }}',
+            'line_coverage': overall.get('line_coverage', 0),
+            'branch_coverage': overall.get('branch_coverage', 0),
+            'total_lines': overall.get('lines_total', 0),
+            'covered_lines': overall.get('lines_covered', 0)
+        }
+
+        # 既存のトレンドデータを読み込み
+        trends = []
+        if os.path.exists('coverage_trends.json'):
+            with open('coverage_trends.json', 'r') as f:
+                trends = json.load(f)
+
+        # 新しいデータを追加（最新30件まで保持）
+        trends.append(trend_entry)
+        trends = trends[-30:]
+
+        # トレンドファイル保存
+        with open('coverage_trends.json', 'w') as f:
+            json.dump(trends, f, indent=2)
+
+        print('📈 Coverage trends updated')
+        "
+
+    - name: Upload test results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: test-coverage-results
+        path: |
+          src/backend/coverage.xml
+          src/backend/coverage.json
+          src/backend/coverage_analysis_report.json
+          src/backend/coverage_badge.json
+          src/backend/coverage_junit.xml
+          src/backend/coverage_trends.json
+          src/backend/htmlcov/
+          src/backend/test-results.xml
+
+    - name: Comment PR with coverage
+      if: github.event_name == 'pull_request'
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const fs = require('fs');
+
+          try {
+            const reportData = fs.readFileSync('src/backend/coverage_analysis_report.json', 'utf8');
+            const report = JSON.parse(reportData);
+            const overall = report.overall_coverage;
+            const gaps = report.coverage_gaps.slice(0, 5);
+
+            const coverageEmoji = overall.line_coverage >= 80 ? '✅' : overall.line_coverage >= 70 ? '⚠️' : '❌';
+
+            let comment = `
+            ## ${coverageEmoji} Test Coverage Report
+
+            ### 📊 Overall Coverage
+            | Metric | Coverage | Target | Status |
+            |--------|----------|--------|--------|
+            | Line Coverage | ${overall.line_coverage?.toFixed(1) || 0}% | 80% | ${overall.line_coverage >= 80 ? '✅' : '❌'} |
+            | Branch Coverage | ${overall.branch_coverage?.toFixed(1) || 0}% | 70% | ${overall.branch_coverage >= 70 ? '✅' : '❌'} |
+
+            **Lines Covered**: ${overall.lines_covered || 0} / ${overall.lines_total || 0}
+
+            ### 📈 Summary Stats
+            - **Total Files**: ${report.summary_stats.total_files}
+            - **Average Coverage**: ${report.summary_stats.average_coverage?.toFixed(1)}%
+            - **Files < 70%**: ${report.summary_stats.files_below_70_percent}
+            - **Files > 90%**: ${report.summary_stats.files_above_90_percent}
+            `;
+
+            if (gaps.length > 0) {
+              comment += `
+
+            ### 🔍 Coverage Gaps (Top 5)
+            | File | Coverage | Gap |
+            |------|----------|-----|`;
+
+              gaps.forEach(gap => {
+                comment += `
+            | \`${gap.file_path}\` | ${gap.current_coverage.toFixed(1)}% | ${gap.gap.toFixed(1)}% |`;
+              });
+            }
+
+            if (report.recommendations.length > 0) {
+              comment += `
+
+            ### 💡 Recommendations
+            `;
+              report.recommendations.slice(0, 3).forEach(rec => {
+                comment += `- ${rec}
+            `;
+              });
+            }
+
+            comment += `
+
+            _Coverage analysis generated at ${new Date().toISOString()}_
+            `;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+          } catch (error) {
+            console.log('Could not create coverage comment:', error);
+          }
+
+    - name: Update coverage badge
+      if: github.ref == 'refs/heads/main'
+      run: |
+        cd src/backend
+        if [ -f "coverage_badge.json" ]; then
+          # バッジデータをGitHubに保存
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+
+          mkdir -p .github/badges
+          cp coverage_badge.json .github/badges/coverage.json
+
+          git add .github/badges/coverage.json
+          git commit -m "📊 Update coverage badge [skip ci]" || echo "No changes to commit"
+          git push || echo "Failed to push badge update"
+        fi
+
+    - name: Create GitHub Step Summary
+      if: always()
+      run: |
+        cd src/backend
+        echo "## 📊 Test Coverage Analysis Results" >> $GITHUB_STEP_SUMMARY
+
+        if [ -f "coverage_analysis_report.json" ]; then
+          python -c "
+          import json
+
+          with open('coverage_analysis_report.json', 'r') as f:
+              report = json.load(f)
+
+          overall = report['overall_coverage']
+          summary = report['summary_stats']
+          quality_gates = report['quality_gates']
+
+          print('### 📈 Coverage Metrics')
+          print('')
+          print('| Metric | Value | Target | Status |')
+          print('|--------|-------|--------|--------|')
+          print(f'| Line Coverage | {overall.get(\"line_coverage\", 0):.1f}% | 80% | {\"✅\" if overall.get(\"line_coverage\", 0) >= 80 else \"❌\"} |')
+          print(f'| Branch Coverage | {overall.get(\"branch_coverage\", 0):.1f}% | 70% | {\"✅\" if overall.get(\"branch_coverage\", 0) >= 70 else \"❌\"} |')
+          print(f'| Quality Gate | {quality_gates[\"status\"]} | PASSED | {\"✅\" if quality_gates[\"status\"] == \"PASSED\" else \"⚠️\" if quality_gates[\"status\"] == \"WARNING\" else \"❌\"} |')
+          print('')
+          print(f'**Coverage Distribution:**')
+          dist = summary['coverage_distribution']
+          for range_key, count in dist.items():
+              print(f'- {range_key}: {count} files')
+
+          if report['coverage_gaps']:
+              print('')
+              print('### 🔍 Files Needing Attention')
+              for gap in report['coverage_gaps'][:5]:
+                  print(f'- {gap[\"file_path\"]}: {gap[\"current_coverage\"]:.1f}% coverage')
+          " >> $GITHUB_STEP_SUMMARY
+        else
+          echo "⚠️ Coverage analysis report not available" >> $GITHUB_STEP_SUMMARY
+        fi
+
+    - name: Fail on low coverage
+      if: github.event_name == 'pull_request'
+      run: |
+        cd src/backend
+        python -c "
+        import json
+        import sys
+
+        with open('coverage_analysis_report.json', 'r') as f:
+            report = json.load(f)
+
+        status = report['quality_gates']['status']
+        line_coverage = report['overall_coverage'].get('line_coverage', 0)
+
+        if status == 'FAILED':
+            print(f'❌ Coverage check failed: {line_coverage:.1f}% is below minimum requirements')
+            print('Please add tests to improve coverage before merging.')
+            sys.exit(1)
+        "
+
+  coverage-diff:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    needs: test-coverage
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 2
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+
+    - name: Download coverage artifacts
+      uses: actions/download-artifact@v3
+      with:
+        name: test-coverage-results
+        path: coverage-results/
+
+    - name: Compare coverage with base branch
+      run: |
+        # 基本的なカバレッジ差分計算
+        python -c "
+        import json
+        import os
+
+        if os.path.exists('coverage-results/coverage_analysis_report.json'):
+            with open('coverage-results/coverage_analysis_report.json', 'r') as f:
+                current_report = json.load(f)
+
+            current_coverage = current_report['overall_coverage'].get('line_coverage', 0)
+
+            print(f'📊 Current PR Coverage: {current_coverage:.1f}%')
+
+            # 簡単な比較メッセージ
+            if current_coverage >= 80:
+                print('✅ Coverage meets minimum requirements')
+            else:
+                print(f'⚠️ Coverage below target (80%): {current_coverage:.1f}%')
+        else:
+            print('⚠️ Coverage report not found')
+        "

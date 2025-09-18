@@ -1,0 +1,57 @@
+{
+  "summary": {
+    "testDate": "2025-09-17T23:26:35.593Z",
+    "overallScore": 25,
+    "recommendations": []
+  },
+  "lighthouse": null,
+  "bundleAnalysis": null,
+  "buildPerformance": {
+    "development": {
+      "duration": 1007,
+      "success": true
+    },
+    "production": {
+      "duration": 0,
+      "success": false,
+      "error": "Command failed: npm run build\n`destination` does not start with `/`, `http://`, or `https://` for route {\"source\":\"/api/:path*\",\"destination\":\"undefined/api/:path*\"}\n\n\nError: Invalid rewrite found\n"
+    },
+    "typeCheck": {
+      "duration": 0,
+      "success": false,
+      "error": "Command failed: npm run type-check"
+    },
+    "lint": {
+      "duration": 0,
+      "success": false,
+      "error": "Command failed: npm run lint\nFailed to load config \"@typescript-eslint/recommended\" to extend from.\nReferenced from: /Users/keimurakami/Documents/repository/job-score-for-mail-system-20250914/src/frontend/.eslintrc.json\n"
+    }
+  },
+  "webVitalsTargets": {
+    "LCP": {
+      "target": 2500,
+      "unit": "ms",
+      "description": "Largest Contentful Paint"
+    },
+    "FID": {
+      "target": 100,
+      "unit": "ms",
+      "description": "First Input Delay"
+    },
+    "CLS": {
+      "target": 0.1,
+      "unit": "score",
+      "description": "Cumulative Layout Shift"
+    },
+    "FCP": {
+      "target": 1800,
+      "unit": "ms",
+      "description": "First Contentful Paint"
+    },
+    "TTI": {
+      "target": 3800,
+      "unit": "ms",
+      "description": "Time to Interactive"
+    }
+  }
+}
