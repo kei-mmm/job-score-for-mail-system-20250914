@@ -89,6 +89,10 @@ describe('Utils', () => {
 
       // Days ago
       expect(formatDate(new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString(), 'relative')).toBe('2日前');
+
+      // Weeks ago (falls back to toLocaleDateString)
+      const weekAgo = new Date(now - 8 * 24 * 60 * 60 * 1000);
+      expect(formatDate(weekAgo.toISOString(), 'relative')).toBe(weekAgo.toLocaleDateString('ja-JP'));
     });
   });
 
@@ -288,6 +292,18 @@ describe('Utils', () => {
 
       expect(mockExecCommand).toHaveBeenCalledWith('copy');
       expect(result).toBe(true);
+    });
+
+    it('handles execCommand failure', async () => {
+      Object.assign(navigator, { clipboard: undefined });
+      const mockExecCommand = jest.fn().mockImplementation(() => {
+        throw new Error('Copy failed');
+      });
+      Object.assign(document, { execCommand: mockExecCommand });
+
+      const result = await copyToClipboard('test text');
+
+      expect(result).toBe(false);
     });
   });
 

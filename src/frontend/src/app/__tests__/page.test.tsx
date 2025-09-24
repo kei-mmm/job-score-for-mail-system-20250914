@@ -1,8 +1,19 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import HomePage from '../page';
 
 // Mock Next.js components
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: jest.fn(),
+    replace: jest.fn(),
+    back: jest.fn(),
+  }),
+  useSearchParams: () => ({
+    get: jest.fn(),
+  }),
+}));
+
 jest.mock('next/link', () => {
   return ({ children, href, ...props }: any) => {
     return (
@@ -13,9 +24,44 @@ jest.mock('next/link', () => {
   };
 });
 
+// Mock API client
+jest.mock('@/lib/api', () => ({
+  apiClient: {
+    searchJobs: jest.fn().mockResolvedValue({
+      success: true,
+      data: {
+        jobs: [
+          {
+            id: 1,
+            title: 'Test Job',
+            company_name: 'Test Company',
+            prefecture_name: 'Tokyo',
+            city_name: 'Shibuya',
+            employment_type_name: 'Part-time',
+            score: 8.5,
+          }
+        ],
+        total: 1,
+        page: 1,
+        per_page: 6,
+        total_pages: 1,
+      }
+    }),
+    getRecommendedJobs: jest.fn().mockResolvedValue({
+      success: false,
+      data: null
+    }),
+    trackUserAction: jest.fn(),
+  }
+}));
+
 describe('HomePage', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     render(<HomePage />);
+    // Wait for async operations to complete
+    await waitFor(() => {
+      expect(screen.getByText('あなたにぴったりの')).toBeInTheDocument();
+    });
   });
 
   describe('Header Section', () => {
@@ -241,6 +287,132 @@ describe('HomePage', () => {
     it('applies proper color classes', () => {
       const primaryButton = screen.getByText('ログイン').closest('a');
       expect(primaryButton).toHaveClass('btn-primary');
+    });
+  });
+
+  // Additional coverage tests for uncovered lines
+  describe('Error Handling', () => {
+    it('handles empty recommended jobs response', async () => {
+      // Line 60-61: console.log when no recommended jobs
+      const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
+      mockApiClient.getRecommendedJobs.mockResolvedValueOnce({
+        success: true,
+        data: null, // No data
+      });
+
+      render(<HomePage />);
+
+      await waitFor(() => {
+        expect(consoleSpy).toHaveBeenCalledWith('No recommended jobs available');
+      });
+
+      consoleSpy.mockRestore();
+    });
+
+    it('logs errors to console when API fails', async () => {
+      // Line 62-63: console.error when API fails
+      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
+      const apiError = new Error('Network failed');
+      mockApiClient.getRecommendedJobs.mockRejectedValueOnce(apiError);
+
+      render(<HomePage />);
+
+      await waitFor(() => {
+        expect(consoleSpy).toHaveBeenCalledWith('Failed to load featured jobs:', apiError);
+      });
+
+      consoleSpy.mockRestore();
+    });
+  });
+
+  describe('Quick Search Functionality', () => {
+    it('handles search with keywords', async () => {
+      render(<HomePage />);
+
+      const searchInput = screen.getByPlaceholderText('どんな仕事をお探しですか？');
+      const searchButton = screen.getByText('検索');
+
+      await user.type(searchInput, 'エンジニア');
+      await user.click(searchButton);
+
+      // Lines 70-72: handleQuickSearch with keyword
+      expect(mockPush).toHaveBeenCalledWith('/jobs?keyword=エンジニア');
+    });
+
+    it('handles search without keywords', async () => {
+      render(<HomePage />);
+
+      const searchButton = screen.getByText('検索');
+      await user.click(searchButton);
+
+      // Lines 73-74: handleQuickSearch without keyword
+      expect(mockPush).toHaveBeenCalledWith('/jobs');
+    });
+
+    it('trims whitespace from search keywords', async () => {
+      render(<HomePage />);
+
+      const searchInput = screen.getByPlaceholderText('どんな仕事をお探しですか？');
+      const searchButton = screen.getByText('検索');
+
+      await user.type(searchInput, '  エンジニア  ');
+      await user.click(searchButton);
+
+      // Should trim whitespace and encode properly
+      expect(mockPush).toHaveBeenCalledWith('/jobs?keyword=エンジニア');
+    });
+
+    it('handles search form submission via Enter key', async () => {
+      render(<HomePage />);
+
+      const searchInput = screen.getByPlaceholderText('どんな仕事をお探しですか？');
+
+      await user.type(searchInput, 'デザイナー{enter}');
+
+      // Should trigger search on Enter key
+      expect(mockPush).toHaveBeenCalledWith('/jobs?keyword=デザイナー');
+    });
+
+    it('encodes special characters in search keywords correctly', async () => {
+      render(<HomePage />);
+
+      const searchInput = screen.getByPlaceholderText('どんな仕事をお探しですか？');
+      const searchButton = screen.getByText('検索');
+
+      await user.type(searchInput, 'C++ プログラマー');
+      await user.click(searchButton);
+
+      // Should properly encode special characters
+      expect(mockPush).toHaveBeenCalledWith('/jobs?keyword=C%2B%2B%20プログラマー');
+    });
+  });
+
+  describe('Job Click Tracking', () => {
+    it('handles job click when trackUserAction fails gracefully', async () => {
+      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
+
+      // Mock tracking failure
+      mockApiClient.trackUserAction.mockRejectedValueOnce(new Error('Tracking failed'));
+
+      // Mock successful job data
+      mockApiClient.getRecommendedJobs.mockResolvedValueOnce({
+        success: true,
+        data: [mockJob],
+      });
+
+      render(<HomePage />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('job-card-1')).toBeInTheDocument();
+      });
+
+      const jobCard = screen.getByTestId('job-card-1');
+      await user.click(jobCard);
+
+      // Should still navigate even if tracking fails
+      expect(mockPush).toHaveBeenCalledWith('/jobs/1');
+
+      consoleSpy.mockRestore();
     });
   });
 });

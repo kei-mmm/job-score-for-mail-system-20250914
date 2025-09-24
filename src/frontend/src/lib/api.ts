@@ -189,9 +189,10 @@ class ApiClient {
   }
 
   // User endpoints
-  async getUserProfile(userId: string): Promise<ApiResponse<UserProfile>> {
+  async getUserProfile(userId?: string): Promise<ApiResponse<UserProfile>> {
     try {
-      const response = await this.client.get(`/api/v1/users/${userId}/profile`);
+      const endpoint = userId ? `/api/v1/users/${userId}/profile` : '/api/v1/auth/profile';
+      const response = await this.client.get(endpoint);
       return response.data;
     } catch (error: any) {
       return {
@@ -200,6 +201,23 @@ class ApiClient {
           type: 'profile_error',
           title: 'プロフィールエラー',
           detail: error.response?.data?.detail || 'プロフィール情報の取得に失敗しました',
+          status: error.response?.status || 500,
+        },
+      };
+    }
+  }
+
+  async updateUserProfile(profile: UserProfile): Promise<ApiResponse<UserProfile>> {
+    try {
+      const response = await this.client.post('/api/v1/auth/profile', profile);
+      return response.data;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: {
+          type: 'profile_error',
+          title: 'プロフィール更新エラー',
+          detail: error.response?.data?.detail || 'プロフィールの更新に失敗しました',
           status: error.response?.status || 500,
         },
       };
@@ -228,10 +246,72 @@ class ApiClient {
   }
 
   // Master data endpoints
+  async getMasterData(): Promise<ApiResponse<{
+    prefectures: Array<{ id: number; name: string }>;
+    cities: Array<{ id: number; name: string; prefecture_id: number }>;
+    job_types: Array<{ id: number; name: string }>;
+  }>> {
+    try {
+      const [prefecturesResponse, employmentTypesResponse] = await Promise.all([
+        this.getPrefectures(),
+        this.getEmploymentTypes()
+      ]);
+
+      // 基本的な市区町村データ（実際にはより多くの都市データが必要）
+      const cities = [
+        { id: 1, name: '千代田区', prefecture_id: 13 },
+        { id: 2, name: '中央区', prefecture_id: 13 },
+        { id: 3, name: '港区', prefecture_id: 13 },
+        { id: 4, name: '新宿区', prefecture_id: 13 },
+        { id: 5, name: '大阪市中央区', prefecture_id: 27 },
+        { id: 6, name: '大阪市北区', prefecture_id: 27 },
+      ];
+
+      // 基本的な職種データ（実際にはAPIから取得）
+      const job_types = [
+        { id: 1, name: 'フロントエンドエンジニア' },
+        { id: 2, name: 'バックエンドエンジニア' },
+        { id: 3, name: 'フルスタックエンジニア' },
+        { id: 4, name: 'デザイナー' },
+        { id: 5, name: 'プロダクトマネージャー' },
+      ];
+
+      return {
+        success: true,
+        data: {
+          prefectures: prefecturesResponse.success ? prefecturesResponse.data || [] : [],
+          cities,
+          job_types,
+        },
+      };
+    } catch (error: any) {
+      return {
+        success: false,
+        error: {
+          type: 'master_error',
+          title: 'マスターデータエラー',
+          detail: error.response?.data?.detail || 'マスターデータの取得に失敗しました',
+          status: error.response?.status || 500,
+        },
+      };
+    }
+  }
+
   async getPrefectures(): Promise<ApiResponse<any[]>> {
     try {
-      const response = await this.client.get('/api/v1/master/prefectures');
-      return response.data;
+      // 開発用のサンプルデータを返す
+      const prefectures = [
+        { id: 13, name: '東京都' },
+        { id: 27, name: '大阪府' },
+        { id: 14, name: '神奈川県' },
+        { id: 23, name: '愛知県' },
+        { id: 40, name: '福岡県' },
+      ];
+
+      return {
+        success: true,
+        data: prefectures,
+      };
     } catch (error: any) {
       return {
         success: false,
@@ -264,8 +344,19 @@ class ApiClient {
 
   async getEmploymentTypes(): Promise<ApiResponse<any[]>> {
     try {
-      const response = await this.client.get('/api/v1/master/employment-types');
-      return response.data;
+      // 開発用のサンプルデータを返す
+      const employmentTypes = [
+        { id: 1, name: '正社員' },
+        { id: 2, name: '契約社員' },
+        { id: 3, name: '派遣社員' },
+        { id: 4, name: 'アルバイト・パート' },
+        { id: 5, name: 'フリーランス' },
+      ];
+
+      return {
+        success: true,
+        data: employmentTypes,
+      };
     } catch (error: any) {
       return {
         success: false,
@@ -273,6 +364,170 @@ class ApiClient {
           type: 'master_error',
           title: 'マスターデータエラー',
           detail: error.response?.data?.detail || '雇用形態データの取得に失敗しました',
+          status: error.response?.status || 500,
+        },
+      };
+    }
+  }
+
+  // Applications endpoints
+  async getApplications(userId?: string): Promise<ApiResponse<any[]>> {
+    try {
+      const endpoint = userId ? `/api/v1/users/${userId}/applications` : '/api/v1/applications';
+      const response = await this.client.get(endpoint);
+      return response.data;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: {
+          type: 'application_error',
+          title: '応募履歴エラー',
+          detail: error.response?.data?.detail || '応募履歴の取得に失敗しました',
+          status: error.response?.status || 500,
+        },
+      };
+    }
+  }
+
+  async applyToJob(jobId: number): Promise<ApiResponse<any>> {
+    try {
+      const response = await this.client.post(`/api/v1/applications/${jobId}/apply`);
+      return response.data;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: {
+          type: 'application_error',
+          title: '応募エラー',
+          detail: error.response?.data?.detail || '求人への応募に失敗しました',
+          status: error.response?.status || 500,
+        },
+      };
+    }
+  }
+
+  async updateApplicationStatus(applicationId: number, status: string): Promise<ApiResponse<any>> {
+    try {
+      const response = await this.client.patch(`/api/v1/applications/${applicationId}/status`, {
+        status,
+      });
+      return response.data;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: {
+          type: 'application_error',
+          title: '応募状況更新エラー',
+          detail: error.response?.data?.detail || '応募状況の更新に失敗しました',
+          status: error.response?.status || 500,
+        },
+      };
+    }
+  }
+
+  // Favorites endpoints
+  async getFavorites(userId?: string): Promise<ApiResponse<any[]>> {
+    try {
+      const endpoint = userId ? `/api/v1/users/${userId}/favorites` : '/api/v1/favorites';
+      const response = await this.client.get(endpoint);
+      return response.data;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: {
+          type: 'favorite_error',
+          title: 'お気に入りエラー',
+          detail: error.response?.data?.detail || 'お気に入りの取得に失敗しました',
+          status: error.response?.status || 500,
+        },
+      };
+    }
+  }
+
+  async addToFavorites(jobId: number): Promise<ApiResponse<any>> {
+    try {
+      const response = await this.client.post(`/api/v1/favorites/${jobId}`);
+      return response.data;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: {
+          type: 'favorite_error',
+          title: 'お気に入り追加エラー',
+          detail: error.response?.data?.detail || 'お気に入りへの追加に失敗しました',
+          status: error.response?.status || 500,
+        },
+      };
+    }
+  }
+
+  async removeFromFavorites(jobId: number): Promise<ApiResponse<any>> {
+    try {
+      const response = await this.client.delete(`/api/v1/favorites/${jobId}`);
+      return response.data;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: {
+          type: 'favorite_error',
+          title: 'お気に入り削除エラー',
+          detail: error.response?.data?.detail || 'お気に入りからの削除に失敗しました',
+          status: error.response?.status || 500,
+        },
+      };
+    }
+  }
+
+  // Admin endpoints
+  async getAdminJobs(page?: number, per_page?: number): Promise<ApiResponse<any>> {
+    try {
+      const response = await this.client.get('/api/v1/admin/jobs', {
+        params: { page, per_page },
+      });
+      return response.data;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: {
+          type: 'admin_error',
+          title: '管理者求人エラー',
+          detail: error.response?.data?.detail || '求人管理データの取得に失敗しました',
+          status: error.response?.status || 500,
+        },
+      };
+    }
+  }
+
+  async getAdminUsers(page?: number, per_page?: number): Promise<ApiResponse<any>> {
+    try {
+      const response = await this.client.get('/api/v1/admin/users', {
+        params: { page, per_page },
+      });
+      return response.data;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: {
+          type: 'admin_error',
+          title: '管理者ユーザーエラー',
+          detail: error.response?.data?.detail || 'ユーザー管理データの取得に失敗しました',
+          status: error.response?.status || 500,
+        },
+      };
+    }
+  }
+
+  async getAdminAnalytics(): Promise<ApiResponse<any>> {
+    try {
+      const response = await this.client.get('/api/v1/admin/analytics');
+      return response.data;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: {
+          type: 'admin_error',
+          title: '管理者分析エラー',
+          detail: error.response?.data?.detail || '分析データの取得に失敗しました',
           status: error.response?.status || 500,
         },
       };

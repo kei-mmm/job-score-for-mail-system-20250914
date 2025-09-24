@@ -1,0 +1,382 @@
+[
+  {
+    "id": 1,
+    "email": "user1@example.com",
+    "name": "テストユーザー1",
+    "age": 39,
+    "gender": "その他",
+    "prefecture_id": 40,
+    "education": "高校卒業",
+    "work_experience": "SIerでシステム開発5年",
+    "skills": "Python、Django、PostgreSQL",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      3
+    ],
+    "desired_annual_income": 6630000,
+    "desired_working_hours": "週4日",
+    "created_at": "2025-08-22T08:41:30.849Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 2,
+    "email": "user2@example.com",
+    "name": "テストユーザー2",
+    "age": 37,
+    "gender": "その他",
+    "prefecture_id": 27,
+    "education": "大学院卒業",
+    "work_experience": "未経験からプログラミング学習中",
+    "skills": "PHP、Laravel、Vue.js",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      2
+    ],
+    "desired_annual_income": 4060000,
+    "desired_working_hours": "フレックス希望",
+    "created_at": "2025-09-05T17:40:44.912Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 3,
+    "email": "user3@example.com",
+    "name": "テストユーザー3",
+    "age": 31,
+    "gender": "その他",
+    "prefecture_id": 13,
+    "education": "大学卒業",
+    "work_experience": "SIerでシステム開発5年",
+    "skills": "JavaScript、React、TypeScript",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      2
+    ],
+    "desired_annual_income": 7380000,
+    "desired_working_hours": "週4日",
+    "created_at": "2025-07-06T19:14:19.942Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 4,
+    "email": "user4@example.com",
+    "name": "テストユーザー4",
+    "age": 30,
+    "gender": "その他",
+    "prefecture_id": 40,
+    "education": "高校卒業",
+    "work_experience": "未経験からプログラミング学習中",
+    "skills": "Java、Spring Boot、MySQL",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      1
+    ],
+    "desired_annual_income": 7780000,
+    "desired_working_hours": "週4日",
+    "created_at": "2025-08-27T21:20:26.466Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 5,
+    "email": "user5@example.com",
+    "name": "テストユーザー5",
+    "age": 39,
+    "gender": "男性",
+    "prefecture_id": 14,
+    "education": "高校卒業",
+    "work_experience": "Web制作会社でフロントエンド開発2年",
+    "skills": "JavaScript、React、TypeScript",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      4
+    ],
+    "desired_annual_income": 3390000,
+    "desired_working_hours": "フレックス希望",
+    "created_at": "2025-07-22T15:54:30.751Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 6,
+    "email": "user6@example.com",
+    "name": "テストユーザー6",
+    "age": 34,
+    "gender": "その他",
+    "prefecture_id": 13,
+    "education": "高校卒業",
+    "work_experience": "Web制作会社でフロントエンド開発2年",
+    "skills": "JavaScript、React、TypeScript",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      3
+    ],
+    "desired_annual_income": 5100000,
+    "desired_working_hours": "週4日",
+    "created_at": "2025-07-25T18:06:44.086Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 7,
+    "email": "user7@example.com",
+    "name": "テストユーザー7",
+    "age": 28,
+    "gender": "女性",
+    "prefecture_id": 40,
+    "education": "専門学校卒業",
+    "work_experience": "Web制作会社でフロントエンド開発2年",
+    "skills": "Java、Spring Boot、MySQL",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      4
+    ],
+    "desired_annual_income": 7520000,
+    "desired_working_hours": "フレックス希望",
+    "created_at": "2025-07-26T01:29:19.094Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 8,
+    "email": "user8@example.com",
+    "name": "テストユーザー8",
+    "age": 42,
+    "gender": "男性",
+    "prefecture_id": 23,
+    "education": "専門学校卒業",
+    "work_experience": "スタートアップでフルスタック開発3年",
+    "skills": "Python、Django、PostgreSQL",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      3
+    ],
+    "desired_annual_income": 4230000,
+    "desired_working_hours": "週4日",
+    "created_at": "2025-07-15T11:57:49.144Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 9,
+    "email": "user9@example.com",
+    "name": "テストユーザー9",
+    "age": 41,
+    "gender": "男性",
+    "prefecture_id": 27,
+    "education": "高校卒業",
+    "work_experience": "未経験からプログラミング学習中",
+    "skills": "JavaScript、React、TypeScript",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      4
+    ],
+    "desired_annual_income": 5300000,
+    "desired_working_hours": "週4日",
+    "created_at": "2025-07-08T21:03:25.538Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 10,
+    "email": "user10@example.com",
+    "name": "テストユーザー10",
+    "age": 33,
+    "gender": "男性",
+    "prefecture_id": 13,
+    "education": "高校卒業",
+    "work_experience": "SIerでシステム開発5年",
+    "skills": "Python、Django、PostgreSQL",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      1
+    ],
+    "desired_annual_income": 7390000,
+    "desired_working_hours": "フレックス希望",
+    "created_at": "2025-07-14T03:55:57.994Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 11,
+    "email": "user11@example.com",
+    "name": "テストユーザー11",
+    "age": 28,
+    "gender": "男性",
+    "prefecture_id": 27,
+    "education": "高校卒業",
+    "work_experience": "スタートアップでフルスタック開発3年",
+    "skills": "PHP、Laravel、Vue.js",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      1
+    ],
+    "desired_annual_income": 6820000,
+    "desired_working_hours": "週4日",
+    "created_at": "2025-07-23T18:02:27.597Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 12,
+    "email": "user12@example.com",
+    "name": "テストユーザー12",
+    "age": 29,
+    "gender": "男性",
+    "prefecture_id": 23,
+    "education": "高校卒業",
+    "work_experience": "Web制作会社でフロントエンド開発2年",
+    "skills": "PHP、Laravel、Vue.js",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      3
+    ],
+    "desired_annual_income": 3980000,
+    "desired_working_hours": "フレックス希望",
+    "created_at": "2025-08-13T23:55:25.298Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 13,
+    "email": "user13@example.com",
+    "name": "テストユーザー13",
+    "age": 25,
+    "gender": "男性",
+    "prefecture_id": 23,
+    "education": "大学卒業",
+    "work_experience": "スタートアップでフルスタック開発3年",
+    "skills": "Java、Spring Boot、MySQL",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      4
+    ],
+    "desired_annual_income": 3700000,
+    "desired_working_hours": "フレックス希望",
+    "created_at": "2025-07-18T21:36:53.425Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 14,
+    "email": "user14@example.com",
+    "name": "テストユーザー14",
+    "age": 43,
+    "gender": "女性",
+    "prefecture_id": 13,
+    "education": "大学院卒業",
+    "work_experience": "SIerでシステム開発5年",
+    "skills": "Java、Spring Boot、MySQL",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      5
+    ],
+    "desired_annual_income": 4570000,
+    "desired_working_hours": "フレックス希望",
+    "created_at": "2025-06-25T19:56:44.036Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 15,
+    "email": "user15@example.com",
+    "name": "テストユーザー15",
+    "age": 26,
+    "gender": "女性",
+    "prefecture_id": 13,
+    "education": "大学卒業",
+    "work_experience": "未経験からプログラミング学習中",
+    "skills": "PHP、Laravel、Vue.js",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      1
+    ],
+    "desired_annual_income": 5390000,
+    "desired_working_hours": "週5日",
+    "created_at": "2025-08-24T05:06:13.974Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 16,
+    "email": "user16@example.com",
+    "name": "テストユーザー16",
+    "age": 40,
+    "gender": "女性",
+    "prefecture_id": 13,
+    "education": "大学院卒業",
+    "work_experience": "Web制作会社でフロントエンド開発2年",
+    "skills": "Python、Django、PostgreSQL",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      1
+    ],
+    "desired_annual_income": 6230000,
+    "desired_working_hours": "週5日",
+    "created_at": "2025-08-02T06:57:30.926Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 17,
+    "email": "user17@example.com",
+    "name": "テストユーザー17",
+    "age": 23,
+    "gender": "女性",
+    "prefecture_id": 40,
+    "education": "専門学校卒業",
+    "work_experience": "未経験からプログラミング学習中",
+    "skills": "PHP、Laravel、Vue.js",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      1
+    ],
+    "desired_annual_income": 3510000,
+    "desired_working_hours": "週5日",
+    "created_at": "2025-08-10T15:45:49.277Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 18,
+    "email": "user18@example.com",
+    "name": "テストユーザー18",
+    "age": 36,
+    "gender": "その他",
+    "prefecture_id": 13,
+    "education": "高校卒業",
+    "work_experience": "スタートアップでフルスタック開発3年",
+    "skills": "JavaScript、React、TypeScript",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      1
+    ],
+    "desired_annual_income": 4300000,
+    "desired_working_hours": "週5日",
+    "created_at": "2025-09-05T05:08:51.567Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 19,
+    "email": "user19@example.com",
+    "name": "テストユーザー19",
+    "age": 29,
+    "gender": "女性",
+    "prefecture_id": 13,
+    "education": "高校卒業",
+    "work_experience": "SIerでシステム開発5年",
+    "skills": "Java、Spring Boot、MySQL",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      3
+    ],
+    "desired_annual_income": 6520000,
+    "desired_working_hours": "週5日",
+    "created_at": "2025-09-01T07:20:33.838Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  },
+  {
+    "id": 20,
+    "email": "user20@example.com",
+    "name": "テストユーザー20",
+    "age": 34,
+    "gender": "男性",
+    "prefecture_id": 13,
+    "education": "高校卒業",
+    "work_experience": "スタートアップでフルスタック開発3年",
+    "skills": "Python、Django、PostgreSQL",
+    "self_introduction": "プログラミングに情熱を持って取り組んでおり、新しい技術の習得に積極的です。",
+    "desired_job_types": [
+      3
+    ],
+    "desired_annual_income": 5730000,
+    "desired_working_hours": "週4日",
+    "created_at": "2025-08-20T23:47:53.253Z",
+    "updated_at": "2025-09-18T03:37:15.176Z"
+  }
+]

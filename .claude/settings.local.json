@@ -41,7 +41,17 @@
       "Bash(git reset:*)",
       "Bash(git push:*)",
       "Bash(git remote set-url:*)",
-      "Bash(gh:*)"
+      "Bash(gh:*)",
+      "Bash(git commit:*)",
+      "Bash(npm run build:*)",
+      "Bash(SKIP_LINT=true npm run build)",
+      "Bash(npm run dev:*)",
+      "Bash(npm test:*)",
+      "Bash(npx ts-node:*)",
+      "Bash(npx @next/codemod@latest:*)",
+      "Bash(pkill:*)",
+      "Bash(sort:*)",
+      "Bash(npx tsc:*)"
     ],
     "deny": [],
     "ask": []
